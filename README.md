@@ -59,6 +59,8 @@ Menu ERP mencakup modul dan ruang kerja berikut:
     - Ruang kerja dokumen internal dan formulir terkendali, termasuk penerbitan quotation.
 16. **Website & CMS**
     - Pengaturan identitas, tampilan, konten dan katalog situs publik `/web`, dengan pratinjau dan penerbitan snapshot.
+    - Pilih Template 1 (Klasik) atau Template 2 (Modern) di Template & Tampilan; pilihan menjadi publik setelah draf diterbitkan. Snapshot yang menggunakan template lama tetap dirender seperti semula sampai diganti.
+    - Template Modern memakai kontrol banner manual dan menghormati pengaturan pengurangan gerak perangkat; gambar tetap berasal dari konten CMS.
     - Formulir permintaan penawaran (RFQ) publik dikirim ke antrean server untuk diproses tim sales.
 
 ### Customer Portal & Mobile

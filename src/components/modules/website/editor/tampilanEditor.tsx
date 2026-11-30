@@ -26,6 +26,25 @@ const kelasKartuTemplate = (aktif: boolean) =>
 
 /** Ilustrasi mini template: header + hero + seksi, dengan warna & font dari template. */
 function KartuTemplate({ id }: { id: TampilanSitus['templateId'] }) {
+  if (id === 'remedi-modern') {
+    return (
+      <div className="h-28 w-full bg-slate-950 text-white flex flex-col">
+        <div className="h-5 px-3 flex items-center gap-2 border-b border-white/10">
+          <span className="h-2 w-8 rounded bg-white" />
+          <span className="ml-auto h-1 w-12 rounded bg-slate-500" />
+        </div>
+        <div className="flex-1 flex items-center px-3 gap-3">
+          <div className="space-y-1.5 w-1/2">
+            <span className="block h-2 w-full rounded bg-white" />
+            <span className="block h-2 w-2/3 rounded bg-white" />
+            <span className="block h-1 w-3/4 rounded bg-slate-400" />
+            <span className="block h-2 w-9 rounded-full bg-[var(--brand)]" />
+          </div>
+          <div className="h-14 flex-1 rounded bg-gradient-to-br from-slate-600 to-slate-800" />
+        </div>
+      </div>
+    );
+  }
   if (id === 'remedi-gelap') {
     return (
       <div className="h-28 w-full bg-[#0b1220] flex flex-col">
@@ -136,7 +155,12 @@ export function EditorTampilan({ cfg, onGanti }: PropsEditorTampilan) {
         <p className="text-xs text-slate-500 mb-3">
           Menentukan gaya header, hero, dan footer. Konten & halaman tidak berubah — hanya kulitnya.
         </p>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {!TEMPLATES_SITUS.some((t) => t.id === tema.templateId) && (
+          <p role="status" className="text-xs text-amber-800 bg-amber-50 rounded-lg p-3 mb-3">
+            Draf memakai template lama yang tetap dipertahankan. Pilih salah satu template di bawah untuk menggantinya.
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-3">
           {TEMPLATES_SITUS.map((t) => (
             <button
               key={t.id}

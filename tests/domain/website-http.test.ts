@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buatProspekWebsite } from '../../server/websiteRfq';
 import { bangunKontenDefault } from '../../src/utils/website';
+import { tampilanEfektif } from '../../src/utils/tampilan';
 import type { ProspekAlkes } from '../../src/types';
 
 type JsonRecord = Record<string, unknown>;
@@ -255,6 +256,7 @@ describe('website publik: penerbitan dan RFQ melalui server terisolasi', () => {
       visibility: 'public',
       scope: 'website'
     });
+
     expect((await upload(original)).status).toBe(201);
     const blocked = path.join(tempDir, 'data', 'media-index.json.tmp');
     fs.mkdirSync(blocked);
@@ -268,6 +270,22 @@ describe('website publik: penerbitan dan RFQ melalui server terisolasi', () => {
     } finally {
       fs.rmdirSync(blocked);
     }
+  });
+
+  it('menyajikan gambar yang diunggah untuk hero template modern melalui endpoint media publik', async () => {
+    const bytes = fs.readFileSync(path.resolve('public', 'site', 'banner-hero-remedi.jpg'));
+    const upload = await request<{ id: string }>('/api/media/upload', 'POST', developerToken, {
+      id: 'modern-hero-test',
+      filename: 'hero.jpg',
+      dataUrl: `data:image/jpeg;base64,${bytes.toString('base64')}`,
+      visibility: 'public',
+      scope: 'website'
+    });
+    expect(upload.status).toBe(201);
+    const response = await fetch(`${baseUrl}/api/website/media/modern-hero-test`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('image/jpeg');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
   });
 
   it('tidak menyajikan atau menimpa media tanpa metadata sebagai media publik', async () => {
@@ -326,6 +344,7 @@ describe('website publik: penerbitan dan RFQ melalui server terisolasi', () => {
         izinEdar: [], sertifikat: [], pemasok: [], pelanggan: [], kampanye: [], teritorial: [],
         stok: [], pengetahuanProduk: [], skemaHarga: [], rebate: [], garansi: [], produkKatalog: []
       }),
+      tampilan: { ...tampilanEfektif({}), templateId: 'remedi-modern' as const },
       isPublished: true,
       lastPublishedAt: Date.now()
     };
@@ -338,6 +357,7 @@ describe('website publik: penerbitan dan RFQ melalui server terisolasi', () => {
     fs.writeFileSync(path.join(tempDir, 'data', 'website-published.json'), JSON.stringify({ ...cfg, isPublished: false }));
     const published = await request<{ config: typeof cfg }>('/api/website/published');
     expect(published.body.config.isPublished).toBe(true);
+    expect(published.body.config.tampilan?.templateId).toBe('remedi-modern');
   });
 
   it('menolak snapshot tidak lengkap di seluruh jalur tulis tanpa mengubah state', async () => {

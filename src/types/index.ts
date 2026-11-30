@@ -1624,7 +1624,7 @@ export interface KonfigurasiSurat {
 // Beranda dari menu Website. Semua opsional pada tipe data — konfigurasi lama tanpa
 // field ini tetap sah (dinormalkan oleh tampilanEfektif di src/utils/tampilan.ts).
 
-export type TemplateSitus = 'remedi-klasik' | 'remedi-gelap' | 'remedi-minimal' | 'remedi-vscode';
+export type TemplateSitus = 'remedi-klasik' | 'remedi-gelap' | 'remedi-minimal' | 'remedi-vscode' | 'remedi-modern';
 export type FontSitus = 'quicksand' | 'open-sans' | 'jetbrains-mono' | 'system';
 
 /** Seksi beranda yang bisa disusun ulang dari CMS (bagian dari PETA_HALAMAN.beranda). */

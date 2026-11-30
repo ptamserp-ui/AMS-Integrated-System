@@ -837,14 +837,14 @@ export function SeksiProdukPublik({
           </div>
         ) : (
           /* Mode Grid Kartu Produk */
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
+          <div className="situs-katalog__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
             {daftarTampil.map((p) => {
               const diRfq = petaRfq.get(p.id);
               const nieAda = adalahNieTerdaftar(p.nomorIzinEdar);
               return (
                 <article
                   key={p.id}
-                  className="group bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col hover:border-[color-mix(in_srgb,var(--brand)_45%,white)] hover:shadow-sm transition-all"
+                  className="situs-katalog__card group bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col hover:border-[color-mix(in_srgb,var(--brand)_45%,white)] hover:shadow-sm transition-all"
                 >
                   <button
                     type="button"

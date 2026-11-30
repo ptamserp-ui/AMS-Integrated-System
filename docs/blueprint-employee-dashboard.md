@@ -41,14 +41,15 @@ Hal yang perlu diselaraskan sebelum implementasi:
 
 ## Riwayat adaptasi mobile
 
-### Rombak ulang sesuai referensi — lokal, belum di-deploy
+### Rombak ulang sesuai referensi
 
 - **Keputusan pengguna, 26 November 2026:** mengganti seluruh tampilan mobile lama, menghapus tampilan/data contoh saja, mempertahankan master karyawan serta transaksi HRIS/server, dan menghapus CRM/Sales dari mobile tanpa menghapus modul/data ERP desktop. Fitur yang belum tersedia harus dinyatakan belum aktif, bukan diisi data palsu.
 - [x] ✅ **Implementasi lokal Windows:** beranda/profil, halaman absensi, cuti inline, jadwal personal, kartu slip dan navigasi ditata ulang mengikuti referensi dengan biru terang/navy dan font Open Sans khusus mobile. Enam menu dan lima navigasi bawah tetap terlihat untuk seluruh pengguna. Halaman CRM/Sales mobile lama dihapus dari source; desktop tidak diubah.
 - [x] ✅ **Pemetaan data tanpa purge:** UI memakai `saringHanyaDataUser` untuk menyembunyikan seed yang belum diubah, sambil mempertahankan data baru dan seed yang diedit pengguna; tidak menghapus cache, antrean, master atau transaksi server. Profil mengikuti data karyawan yang ditautkan/scope berwenang; jadwal tidak memakai fallback tim lain. Kuota cuti 12 hari contoh dihapus dari UI, karena saldo personal belum dikonfigurasi.
 - [x] ✅ **Validasi lokal:** 71 tes terarah pada 4 file (mobile, HTTP scope HRIS, provenance, offline hold), type-check, build client/server dan `git diff --check` lulus. Browser dengan sesi/API/data sintetis memverifikasi keenam menu dan kelima navigasi; lebar CSS 320/390/768 px serta form cuti 320 px tanpa overflow. Pengajuan cuti sintetis tampil `Menunggu` dan dinyatakan antrean lokal; respons HTTP 503 ditampilkan sebagai perubahan tertunda, bukan sukses server.
 - **Batas fitur:** selfie dan peta interaktif belum aktif; GPS/geofence tetap memakai mekanisme AMS existing dan perlu validasi lokasi kantor. Reimburse, tugas, KPI dan pesan memakai halaman belum aktif; tidak ada klaim dibayar atau persentase KPI contoh. PDF slip belum aktif. Akses slip reguler belum aktif; rincian yang tersedia hanya untuk capability lama. Clock-in/out kini memerlukan pengambilan GPS saat tindakan; kegagalan GPS menolak pencatatan, termasuk clock-out. Penyimpanan absensi/cuti mobile memakai opsi strict agar kegagalan storage tidak menjadi pesan sukses; default call site desktop tetap dipertahankan.
-- [ ] Deployment dan UAT versi rombak ulang ini pada staging/perangkat nyata. Ini belum menyelesaikan 15 modul ESS atau acceptance criteria blueprint.
+- [x] ✅ **26 November 2026 — deployment Linux staging `326090f`:** output operator menunjukkan build client/PWA (39 entri precache, 1027,15 KiB) dan server selesai, restart hanya service `ams`, dua hasil `HEALTH_OK` lokal/publik dengan target lengkap `326090f9f194c659f4bb7ee8261373cdcc46ba8c`, serta `DEPLOY_OK: 326090f`. Command memeriksa staging dan koneksi Firebase sesuai target; bukti operator dicatat di [evaluasi staging](./evaluasi-staging.md). Bukan verifikasi independen UI atau transaksi.
+- [ ] UAT versi rombak ulang pada staging/perangkat nyata: pembaruan browser/PWA, navigasi, GPS/geofence, akses tiap peran, absensi/cuti nyata dan acknowledgment server. Deployment tidak menyelesaikan 15 modul ESS atau acceptance criteria blueprint.
 
 ### Riwayat baseline adaptasi sebelumnya
 

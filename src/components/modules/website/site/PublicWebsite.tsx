@@ -13,6 +13,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, ClipboardList, Globe, LogIn, Mail, 
 import { HalamanWebsite, KonfigurasiSitus, ProdukWebsite } from '../../../../types';
 import { PETA_HALAMAN, TampilkanSeksi, TombolSitus, type ItemRfqPublik, type PropsSeksi } from './SiteSections';
 import { SorotanKatalog } from './SorotanKatalog';
+import { HeroModern } from './HeroModern';
 import {
   adalahKonfigurasiSitus,
   hrefTautan,
@@ -449,7 +450,7 @@ export default function PublicWebsite({
       <header className="situs-header sticky top-0 z-40 bg-white border-b border-slate-200">
         <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6">
           <div className="flex items-center gap-4 py-3">
-            <button type="button" onClick={() => ke('beranda')} className="flex items-center gap-3 cursor-pointer">
+            <button type="button" onClick={() => ke('beranda')} className="situs-header__logo flex items-center gap-3 cursor-pointer">
               {logoHeaderSrc && !gagalLogoHeader ? (
                 <img
                   src={logoHeaderSrc}
@@ -548,7 +549,7 @@ export default function PublicWebsite({
               )}
             </nav>
 
-            <div className="hidden lg:flex items-center gap-2 ml-2">
+            <div className="situs-header__actions hidden lg:flex items-center gap-2 ml-2">
               {konfigurasiTampil.header.portalTeks && konfigurasiTampil.header.portalUrl && (
                 <a
                   href={konfigurasiTampil.header.portalUrl}
@@ -586,7 +587,7 @@ export default function PublicWebsite({
             <button
               type="button"
               onClick={() => setMenuTerbuka((b) => !b)}
-              className="ml-auto lg:hidden p-2 rounded-lg border border-slate-300 text-slate-700 cursor-pointer"
+              className="situs-header__toggle ml-auto lg:hidden p-2 rounded-lg border border-slate-300 text-slate-700 cursor-pointer"
               aria-label={t('Buka menu')}
             >
               {menuTerbuka ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -594,7 +595,7 @@ export default function PublicWebsite({
           </div>
 
           {menuTerbuka && (
-            <div className="lg:hidden pb-4 space-y-1">
+            <div className="situs-header__mobile-menu lg:hidden pb-4 space-y-1">
               {menu.map((item) => (
                 <div key={item.id}>
                   <button
@@ -683,6 +684,8 @@ export default function PublicWebsite({
             <div key={kunci} hidden={!seksi.includes(kunci)}>
               <TampilkanSeksi kunci={kunci} propsSeksi={propsSeksi} />
             </div>
+          ) : kunci === 'hero' && tema.templateId === 'remedi-modern' && rute.halaman === 'beranda' ? (
+            <HeroModern key={kunci} cfg={konfigurasiTampil} ke={ke} />
           ) : kunci === 'hero' && tema.templateId === 'remedi-vscode' && rute.halaman === 'beranda' ? (
             <SorotanKatalog key={kunci} cfg={konfigurasiTampil} ke={ke} />
           ) : (
@@ -695,8 +698,8 @@ export default function PublicWebsite({
       {/* Footer multi-kolom */}
       <footer className="situs-footer bg-slate-900 text-slate-300">
         <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 py-12">
-          <div className="grid lg:grid-cols-[1.3fr_repeat(3,0.9fr)] gap-8">
-            <div>
+          <div className="situs-footer__grid grid lg:grid-cols-[1.3fr_repeat(3,0.9fr)] gap-8">
+            <div className="situs-footer__identitas">
               {logoFooterSrc && !gagalLogoFooter && (
                 <div className="mb-3 border-0 bg-transparent p-0">
                   <img
@@ -733,7 +736,7 @@ export default function PublicWebsite({
               )}
             </div>
             {konfigurasiTampil.footerKolom.map((kolom) => (
-              <div key={kolom.id}>
+              <div key={kolom.id} className="situs-footer__kolom">
                 <p className="text-xs font-bold uppercase tracking-wider text-white">{kolom.judul}</p>
                 <ul className="mt-3 space-y-1.5">
                   {kolom.tautan
@@ -753,7 +756,7 @@ export default function PublicWebsite({
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-500 mt-8 border-t border-slate-800 pt-4">{konfigurasiTampil.footerCatatan}</p>
+          <p className="situs-footer__catatan text-xs text-slate-500 mt-8 border-t border-slate-800 pt-4">{konfigurasiTampil.footerCatatan}</p>
         </div>
       </footer>
     </div>

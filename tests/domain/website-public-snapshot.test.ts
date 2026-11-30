@@ -4,7 +4,8 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { bangunKontenDefault } from '../../src/utils/website';
 import { adalahKonfigurasiSitus, muatSnapshot } from '../../src/utils/websitePrimitives';
-import { tampilanEfektif } from '../../src/utils/tampilan';
+import { TEMPLATES_SITUS, tampilanEfektif } from '../../src/utils/tampilan';
+import { EditorTampilan } from '../../src/components/modules/website/editor/tampilanEditor';
 
 function snapshot() {
   return bangunKontenDefault({
@@ -56,6 +57,45 @@ describe('sumber snapshot situs publik', () => {
       ...tampilan,
       warnaUtama: '#4338ca'
     });
+  });
+
+  it('menawarkan dua template tanpa mengubah snapshot template lama', () => {
+    const cfg = snapshot();
+    cfg.tampilan = { ...tampilanEfektif({}), templateId: 'remedi-vscode' };
+    const sebelum = structuredClone(cfg);
+    const html = renderToString(createElement(EditorTampilan, { cfg, onGanti: () => {} }));
+    expect(html).toContain('Template 1 — REMEDI Klasik');
+    expect(html).toContain('Template 2 — REMEDI Modern');
+    expect(html).toContain('Draf memakai template lama');
+    expect(TEMPLATES_SITUS).toHaveLength(2);
+    expect(tampilanEfektif(cfg).templateId).toBe('remedi-vscode');
+    expect(cfg).toEqual(sebelum);
+  });
+
+  it('merender hero modern dari konten CMS tanpa mengubah template klasik', async () => {
+    const cfg = snapshot();
+    cfg.hero.isActive = true;
+    cfg.hero.judul = 'Konten AMS dari CMS';
+    cfg.hero.banner = [
+      { id: 'satu', isActive: true, judul: 'Sorotan pertama', imageUrl: 'media:gambar-1' },
+      { id: 'dua', isActive: true, judul: 'Sorotan kedua', imageUrl: '/gambar-2.png' }
+    ];
+    const storage = { getItem: () => null };
+    vi.stubGlobal('window', { location: { search: '' }, localStorage: storage });
+    vi.stubGlobal('sessionStorage', storage);
+    const { default: PublicWebsite } = await import('../../src/components/modules/website/site/PublicWebsite');
+    const klasik = renderToString(createElement(PublicWebsite, { konfigurasi: cfg }));
+    expect(klasik).toContain('situs-hero-utama');
+    expect(klasik).not.toContain('modern-hero__inner');
+    cfg.tampilan = { ...tampilanEfektif(cfg), templateId: 'remedi-modern' };
+    const modern = renderToString(createElement(PublicWebsite, { konfigurasi: cfg }));
+    expect(modern).toContain('template-remedi-modern');
+    expect(modern).toContain('Sorotan pertama');
+    expect(modern).toContain('/api/website/media/gambar-1');
+    expect(modern).toContain('Banner berikutnya');
+    expect(modern).toContain('id="formulir-rfq-publik"');
+    cfg.hero.isActive = false;
+    expect(renderToString(createElement(PublicWebsite, { konfigurasi: cfg }))).not.toContain('modern-hero__inner');
   });
 
   it('menolak snapshot tidak lengkap atau struktur yang akan merusak renderer', () => {

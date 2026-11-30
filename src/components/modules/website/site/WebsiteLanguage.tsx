@@ -224,6 +224,7 @@ const translations: Record<string, string> = {
   'Kontak & Penawaran': 'Contact & Quotations',
   'Grup:': 'Group:',
   'Selengkapnya': 'Learn More',
+  'Hero utama': 'Main feature',
   'Telusuri grup ini': 'Browse this group',
   'Tampilkan banner': 'Show banner',
   'Banner sebelumnya': 'Previous banner',

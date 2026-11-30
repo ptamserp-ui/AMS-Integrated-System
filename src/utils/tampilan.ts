@@ -14,23 +14,13 @@ import type {
 export const TEMPLATES_SITUS: { id: TemplateSitus; nama: string; deskripsi: string }[] = [
   {
     id: 'remedi-klasik',
-    nama: 'REMEDI Klasik',
-    deskripsi: 'Header terang, hero dua kolom (teks + foto), seksi putih. Tampilan yang sedang tayang.'
+    nama: 'Template 1 — REMEDI Klasik',
+    deskripsi: 'Tampilan AMS klasik dengan hero dua kolom.'
   },
   {
-    id: 'remedi-gelap',
-    nama: 'REMEDI Premium Gelap',
-    deskripsi: 'Header dan hero gelap dengan aksen merek menyala (cocok untuk elektromedik premium).'
-  },
-  {
-    id: 'remedi-minimal',
-    nama: 'REMEDI Minimal',
-    deskripsi: 'Hero ringkas rata kiri, header tanpa garis, fokus ke katalog produk.'
-  },
-  {
-    id: 'remedi-vscode',
-    nama: 'REMEDI Katalog Medis',
-    deskripsi: 'Tampilan katalog alat kesehatan dengan akses kategori, produk pilihan, dan bukti mutu dari konten CMS.'
+    id: 'remedi-modern',
+    nama: 'Template 2 — REMEDI Modern',
+    deskripsi: 'Tampilan editorial modern dengan sorotan lebar dan navigasi ringkas.'
   }
 ];
 
@@ -97,7 +87,10 @@ export const TAMPILAN_BAWAAN: TampilanSitus = {
 };
 
 const HEX6 = /^#[0-9a-fA-F]{6}$/;
-const VALID_TEMPLATE = new Set(TEMPLATES_SITUS.map((t) => t.id));
+const VALID_TEMPLATE = new Set<TemplateSitus>([
+  ...TEMPLATES_SITUS.map((t) => t.id),
+  'remedi-gelap', 'remedi-minimal', 'remedi-vscode'
+]);
 const VALID_FONT = new Set(FONT_SITUS.map((f) => f.id));
 const VALID_URUTAN = new Set(URUTAN_BERANDA_BAWAAN);
 

@@ -34,6 +34,7 @@ import {
 import { HalamanWebsite, KonfigurasiSitus, ProdukWebsite, TautanWebsite, TipeFasyankes } from '../../../../types';
 import { cocokKategoriProduk, hrefTautan, selesaikanGambar } from '../../../../utils/websitePrimitives';
 import { siapkanPermintaanRfq, validasiBatasProdukRfq, type PermintaanRfqSesi } from '../../../../utils/websiteRfq';
+import { tampilanEfektif } from '../../../../utils/tampilan';
 import { SeksiProdukPublik, type ItemRfqPublik } from './PublicCatalogSection';
 import { translateWebsiteUi, useWebsiteLanguage } from './WebsiteLanguage';
 
@@ -298,12 +299,13 @@ export function SeksiSlide({ cfg, ke }: PropsSeksi) {
   const t = (text: string) => translateWebsiteUi(text, bahasa);
   const daftar = cfg.slide.item.filter((s) => s.isActive);
   const [indeks, setIndeks] = useState(0);
+  const manual = tampilanEfektif(cfg).templateId === 'remedi-modern';
 
   useEffect(() => {
-    if (daftar.length < 2) return;
+    if (manual || daftar.length < 2) return;
     const timer = window.setInterval(() => setIndeks((i) => (i + 1) % daftar.length), 6000);
     return () => window.clearInterval(timer);
-  }, [daftar.length]);
+  }, [daftar.length, manual]);
 
   if (!cfg.slide.isActive || daftar.length === 0) return null;
   const slide = daftar[indeks % daftar.length];
@@ -385,10 +387,10 @@ export function SeksiSolusi({ cfg, ke }: PropsSeksi) {
   const produkAktif = useMemo(() => cfg.produk.item.filter((p) => p.isActive), [cfg.produk.item]);
   if (!cfg.solusi.isActive || daftar.length === 0) return null;
   return (
-    <section className="bg-slate-50 border-b border-slate-200">
+    <section className="situs-kategori bg-slate-50 border-b border-slate-200">
       <div className={`${WADAH} py-12`}>
         <KepalaSeksiTampil kepala={cfg.solusi.kepala} cfg={cfg} ke={ke} />
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-7">
+        <div className="situs-kategori__grid grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-7">
           {daftar.map((s) => {
             const kunciFilter = s.kategoriKey || s.judul;
             const hitunganProduk =
@@ -400,7 +402,7 @@ export function SeksiSolusi({ cfg, ke }: PropsSeksi) {
                 key={s.id}
                 type="button"
                 onClick={() => ke('produk', kunciFilter)}
-                className="group text-left bg-white border border-slate-200 rounded-2xl p-5 hover:border-[color-mix(in_srgb,var(--brand)_45%,white)] hover:shadow-sm transition-all cursor-pointer flex flex-col"
+                className="situs-kategori__card group text-left bg-white border border-slate-200 rounded-2xl p-5 hover:border-[color-mix(in_srgb,var(--brand)_45%,white)] hover:shadow-sm transition-all cursor-pointer flex flex-col"
               >
                 {s.imageUrl && (
                   <GambarSitus
@@ -641,16 +643,16 @@ export function SeksiPromo({ cfg, ke }: PropsSeksi) {
   );
 }
 
-export function SeksiArtikel({ cfg }: { cfg: KonfigurasiSitus }) {
+export function SeksiArtikel({ cfg, ke }: PropsSeksi) {
   const daftar = cfg.artikel.item.filter((a) => a.isActive);
   if (!cfg.artikel.isActive || daftar.length === 0) return null;
   return (
-    <section className="bg-slate-50 border-b border-slate-200">
+    <section className="situs-artikel bg-slate-50 border-b border-slate-200">
       <div className={`${WADAH} py-12`}>
-        <KepalaSeksiTampil kepala={cfg.artikel.kepala} cfg={cfg} ke={() => undefined} />
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-7">
+        <KepalaSeksiTampil kepala={cfg.artikel.kepala} cfg={cfg} ke={ke} />
+        <div className="situs-artikel__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-7">
           {daftar.map((a) => (
-            <article key={a.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <article key={a.id} className="situs-artikel__card bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <GambarSitus rujukan={a.imageUrl} alt={a.judul} kelas="w-full" rasio="1200 / 630" />
               <div className="p-5">
                 <p className="text-2xs font-bold uppercase tracking-wider text-[var(--brand)]">
@@ -660,7 +662,7 @@ export function SeksiArtikel({ cfg }: { cfg: KonfigurasiSitus }) {
                 <p className="text-xs text-slate-600 mt-2 leading-relaxed">{a.ringkasan}</p>
                 {a.tautan && (
                   <div className="mt-4">
-                    <TombolSitus cfg={cfg} ke={() => undefined} tautan={a.tautan} teks="Selengkapnya" kecil varian="garis" />
+                    <TombolSitus cfg={cfg} ke={ke} tautan={a.tautan} teks="Selengkapnya" kecil varian="garis" />
                   </div>
                 )}
               </div>
