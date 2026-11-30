@@ -1,64 +1,66 @@
 import React, { useState } from 'react';
-import { usePWAInstall } from './usePWAInstall';
 import { Download, Smartphone } from 'lucide-react';
+import { usePWAInstall } from './usePWAInstall';
 
-export const PWAInstallButton: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
-  const [showIOSGuide, setShowIOSGuide] = useState(false);
+export const PWAInstallButton: React.FC<{ mobile?: boolean }> = ({ mobile = false }) => {
+  const { isInstallable, isInstalled, isStandalone, isIOS, install } = usePWAInstall();
+  const [showGuide, setShowGuide] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const secure = typeof window === 'undefined' || window.isSecureContext;
+
+  const startInstall = async () => {
+    setBusy(true);
+    setMessage('');
+    setError('');
+    try {
+      const result = await install();
+      if (result === 'accepted') setMessage('Permintaan diterima browser. Selesaikan pemasangan melalui browser atau perangkat.');
+      else if (result === 'dismissed') setMessage('Pemasangan dibatalkan. Gunakan panduan untuk mencoba lagi.');
+      else setMessage('Tombol pemasangan browser belum tersedia. Gunakan panduan pemasangan.');
+      setShowGuide(result !== 'accepted');
+    } catch (reason) {
+      setError(reason instanceof Error ? `Pemasangan gagal: ${reason.message}` : 'Pemasangan gagal. Coba melalui menu browser.');
+      setShowGuide(true);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (isInstalled) {
-    return (
-      <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-full border border-emerald-200">
-        <Smartphone className="w-3.5 h-3.5" />
-        <span>PWA Aktif</span>
-      </div>
-    );
+    return <div role="status" className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-lg border border-emerald-200">
+      <Smartphone className="w-4 h-4" /><span>{isStandalone ? 'AMS Mobile dibuka sebagai aplikasi' : 'AMS Mobile terpasang. Buka melalui ikon di perangkat.'}</span>
+    </div>;
   }
 
-  if (isInstallable) {
-    return (
-      <button
-        onClick={install}
-        className="flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-700 transition"
-        title="Install AMS Integrated System sebagai Aplikasi Desktop/Mobile"
-      >
-        <Download className="w-3.5 h-3.5" />
-        <span>Install PWA</span>
-      </button>
-    );
-  }
+  if (!mobile && !isInstallable && !isIOS && !message && !error) return null;
 
-  if (isIOS) {
-    return (
-      <>
-        <button
-          onClick={() => setShowIOSGuide(true)}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
-        >
-          <Download className="w-3.5 h-3.5 text-slate-500" />
-          <span>Install iOS</span>
+  return (
+    <div className={mobile ? 'space-y-2' : 'space-y-2 text-left'}>
+      {isInstallable && secure && (
+        <button type="button" onClick={() => void startInstall()} disabled={busy}
+          className={mobile ? 'mobile-primary w-full' : 'flex items-center gap-2 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700'}>
+          <Download className="w-4 h-4" />{busy ? 'Membuka pemasangan...' : 'Pasang AMS Mobile'}
         </button>
-
-        {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl border border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">Install di iPhone / iPad</h3>
-              <p className="mt-2 text-xs text-slate-600 leading-relaxed">
-                1. Ketuk tombol <strong>Share</strong> (Bagikan) di toolbar browser Safari Anda.<br />
-                2. Gulir ke bawah lalu ketuk <strong>Add to Home Screen</strong> (Tambah ke Layar Utama).
-              </p>
-              <button
-                onClick={() => setShowIOSGuide(false)}
-                className="mt-4 w-full rounded-lg bg-slate-100 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 transition"
-              >
-                Mengerti
-              </button>
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
-
-  return null;
+      )}
+      {(mobile || isIOS || message || error) && (
+        <button type="button" onClick={() => setShowGuide((open) => !open)} aria-expanded={showGuide}
+          className={mobile ? 'mobile-outline w-full' : 'flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700'}>
+          <Smartphone className="w-4 h-4" />{showGuide ? 'Tutup panduan pemasangan' : 'Cara memasang di ponsel'}
+        </button>
+      )}
+      {!secure && mobile && <p role="alert" className="text-xs text-rose-700">Pemasangan memerlukan koneksi aman HTTPS. Buka alamat AMS melalui HTTPS.</p>}
+      {message && <p role="status" className="text-xs text-slate-600">{message}</p>}
+      {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+      {showGuide && (
+        <div className="rounded-xl bg-blue-50 p-3 text-xs leading-relaxed text-slate-700 space-y-2">
+          <p>Gunakan halaman <strong>/mobile</strong> pada alamat AMS yang aman. Pemasangan PWA tidak melalui Play Store atau App Store.</p>
+          <p><strong>Android:</strong> buka di Chrome, ketuk menu ⋮ lalu pilih “Instal aplikasi” atau “Tambahkan ke layar utama”; nama menu dapat berbeda.</p>
+          <p><strong>iPhone/iPad:</strong> buka di Safari, ketuk Bagikan lalu “Tambah ke Layar Utama”.</p>
+          <p>Setelah terpasang, buka ikon AMS Mobile dan masuk dengan akun masing-masing. Fitur yang belum aktif tetap tidak tersedia.</p>
+        </div>
+      )}
+    </div>
+  );
 };

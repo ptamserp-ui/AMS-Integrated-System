@@ -61,7 +61,7 @@ export const MobileProfilView: React.FC<MobileProfilViewProps> = ({
       </section>}
       <section className="mobile-card space-y-3">
         <h2 className="text-sm font-bold">Pengaturan Akun</h2>
-        <PWAInstallButton />
+        <PWAInstallButton mobile />
         <button type="button" className="mobile-outline w-full" onClick={() => void onSync()} disabled={syncing}><RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />{syncing ? 'Menyelaraskan...' : 'Sinkronkan Data'}</button>
         <button type="button" className="mobile-outline w-full" onClick={() => setUbahSandi(!ubahSandi)} aria-expanded={ubahSandi}><KeyRound className="h-4 w-4" />Ganti Kata Sandi</button>
         {ubahSandi && <form onSubmit={simpan} className="space-y-3">

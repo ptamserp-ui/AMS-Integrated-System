@@ -8,6 +8,7 @@ import KartuMasuk from '../modules/website/site/KartuMasuk';
 import ErrorBoundary from '../common/ErrorBoundary';
 import SyncAccessHold, { useSyncHoldReason } from '../common/SyncAccessHold';
 import { OfflineIndicator } from '../pwa/OfflineIndicator';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { MobileAbsensiView } from './MobileAbsensiView';
 import { MobileHomeView, type MobilePage } from './MobileHomeView';
 import { MobileProfilView } from './MobileProfilView';
@@ -137,6 +138,7 @@ export default function MobileApp() {
   if (!sesi) return <div className="ams-mobile min-h-screen bg-blue-50 px-4 py-10">
     <div className="max-w-md mx-auto space-y-5"><h1 className="text-2xl text-center font-bold text-blue-950">Employee ERP</h1><p className="text-sm text-center text-slate-600">AMS · Dashboard Karyawan</p>
       <KartuMasuk logoUrl={identitasVisual.logoUrl} onTerima={(s) => void tanganiMasuk(s)} onBatal={() => { window.location.href = '/web/'; }} />
+      <section className="mobile-card space-y-3"><h2 className="text-sm font-bold">Pasang AMS Mobile</h2><PWAInstallButton mobile /></section>
     </div><OfflineIndicator />
   </div>;
   if (alasanTahan) return <SyncAccessHold reason={alasanTahan} onRetry={segarkanSesi} onLogout={() => void tanganiKeluar()} />;

@@ -81,9 +81,9 @@ export default defineConfig(() => {
         },
         manifest: {
           id: '/mobile',
-          name: 'AMS Mobile — HRIS & CRM Lapangan',
+          name: 'AMS Mobile — Dashboard Karyawan',
           short_name: 'AMS Mobile',
-          description: 'Aplikasi Mobile HRIS & CRM Lapangan PT Anugrahmitra Selaras terkoneksi PocketBase AMS.',
+          description: 'Dashboard karyawan PT Anugrahmitra Selaras untuk absensi, cuti, dan layanan HRIS.',
           theme_color: '#2a6199',
           background_color: '#f8fafc',
           display: 'standalone',

@@ -2,7 +2,10 @@ import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import InitialLoadingScreen from './components/common/InitialLoadingScreen';
+import { initPWAInstall } from './components/pwa/installState';
 import './index.css';
+
+initPWAInstall();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', () => {
