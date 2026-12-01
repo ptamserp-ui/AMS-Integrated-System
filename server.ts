@@ -47,6 +47,7 @@ import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from './src/utils/id
 import { adalahKonfigurasiSitus } from './src/utils/websitePrimitives';
 import type { RoleDefinition } from './src/types/index';
 import { loadDeploymentEnv, resolveDeploymentEnvironment } from './server/envLoader';
+import { PostgresDataSyncStore } from './server/postgres/dataSyncStore';
 import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
 import { createCustomerRouter } from './server/customerRoutes';
@@ -90,7 +91,7 @@ const BERKAS_SNAPSHOT = path.join(DATA_DIR, 'website-published.json');
 const BERKAS_SNAPSHOT_STATIS = path.resolve(__dirname, 'public', 'website-published.json');
 const BERKAS_INDEKS = path.resolve(__dirname, 'index.html');
 const rbacStore = new ServerRbacStore(DATA_DIR);
-const dataSyncStore = new ServerDataSyncStore(DATA_DIR);
+let dataSyncStore: ServerDataSyncStore | PostgresDataSyncStore;
 const SELF_SERVICE_ROLE_IDS = new Set(['karyawan', 'sales_medrep', 'sales_manager']);
 const getEmployeeRecord = (employeeId: string): Record<string, unknown> | undefined => {
   const employees = dataSyncStore.getEntry('hris_karyawan')?.value;
@@ -114,7 +115,6 @@ const verifiedEmployeeId = (auth: AuthContext): string | undefined => {
   return linkedUsers.length === 1 && linkedUsers[0].id === auth.user.id ? employeeId : undefined;
 };
 const mediaStore = new ServerMediaStore(DATA_DIR);
-mediaStore.migrateLegacyMediaEntries(dataSyncStore.getEntry('website_media_v1')?.value, 'startup-migration');
 const dbDriverManager = new ServerDbDriverManager(DATA_DIR, __dirname);
 const websiteTranslationService = new WebsiteTranslationService(DATA_DIR);
 const { attachAuth, requireAuth, requirePermission } = createRbacMiddleware(rbacStore);
@@ -245,6 +245,7 @@ function bacaSnapshot(): Record<string, any> | null {
       console.error('[website] Snapshot pada penyimpanan server tidak valid.');
       return null;
     }
+    if (dataSyncStore instanceof PostgresDataSyncStore) return null;
     const target = fs.existsSync(BERKAS_SNAPSHOT)
       ? BERKAS_SNAPSHOT
       : fs.existsSync(BERKAS_SNAPSHOT_STATIS)
@@ -259,6 +260,12 @@ function bacaSnapshot(): Record<string, any> | null {
     console.error('[website] Snapshot tidak dapat dibaca.', error);
     return null;
   }
+}
+
+function asyncHandler(handler: (req: express.Request, res: express.Response) => Promise<unknown>): express.RequestHandler {
+  return (req, res, next) => {
+    void handler(req, res).catch(next);
+  };
 }
 
 function tulisSalinanSnapshot(snapshot: unknown): boolean {
@@ -313,9 +320,26 @@ function suntikSeo(html: string, snapshot: Record<string, any> | null): string {
 }
 
 async function startServer() {
+  const syncStorage = process.env.AMS_SYNC_STORE?.trim() || 'file';
+  if (!['file', 'postgres'].includes(syncStorage)) {
+    throw new Error('AMS_SYNC_STORE harus file atau postgres; tidak ada fallback otomatis.');
+  }
+  dataSyncStore = syncStorage === 'postgres'
+    ? await PostgresDataSyncStore.connect(process.env.AMS_POSTGRES_URL || '')
+    : new ServerDataSyncStore(DATA_DIR);
+  if (syncStorage === 'file') {
+    mediaStore.migrateLegacyMediaEntries(dataSyncStore.getEntry('website_media_v1')?.value, 'startup-migration');
+  }
   const app = express();
   app.set('trust proxy', 1);
   app.use(compression({ threshold: 1024 }));
+  app.use((req, res, next) => {
+    if (req.path !== '/api/health' && dataSyncStore instanceof PostgresDataSyncStore && !dataSyncStore.isAvailable()) {
+      res.status(503).json({ error: 'POSTGRES_SYNC_UNAVAILABLE', pesan: 'Penyimpanan tidak tersedia; perubahan offline harus dipertahankan.' });
+      return;
+    }
+    next();
+  });
   app.use(attachAuth);
   const httpServer = http.createServer(app);
   // Dev server di AI Studio harus berjalan di port 3000 (PORT=8080 digunakan nginx internal)
@@ -348,10 +372,10 @@ async function startServer() {
   }
 
   // Bootstrap website_published ke dataSyncStore jika sudah ada snapshot di disk
-  if (!dataSyncStore.hasKey('website_published')) {
+  if (syncStorage === 'file' && !dataSyncStore.hasKey('website_published')) {
     const initialSnapshot = bacaSnapshot();
     if (initialSnapshot) {
-      dataSyncStore.setKey('website_published', initialSnapshot, 'system');
+      await dataSyncStore.setKey('website_published', initialSnapshot, 'system');
     }
   }
 
@@ -392,6 +416,10 @@ async function startServer() {
   };
 
   syncWss.on('connection', (ws, req) => {
+    if (dataSyncStore instanceof PostgresDataSyncStore && !dataSyncStore.isAvailable()) {
+      ws.close(1013, 'Penyimpanan PostgreSQL tidak tersedia.');
+      return;
+    }
     const token = extractWsToken(req);
     const resolved = token ? rbacStore.resolveToken(token) : null;
     const client: SyncWsClient = {
@@ -409,6 +437,10 @@ async function startServer() {
       client.isAlive = true;
     });
     ws.on('message', (raw) => {
+      if (dataSyncStore instanceof PostgresDataSyncStore && !dataSyncStore.isAvailable()) {
+        ws.close(1013, 'Penyimpanan PostgreSQL tidak tersedia.');
+        return;
+      }
       try {
         const msg = JSON.parse(String(raw)) as { type?: string; token?: string };
         if (msg?.type === 'sync:auth' && typeof msg.token === 'string') {
@@ -813,15 +845,27 @@ async function startServer() {
   app.get('/api/health', (req, res) => {
     const fbCfg = readFirebaseClientConfig();
     const envInfo = resolveDeploymentEnvironment();
-    res.json({
-      status: 'aktif',
+    const syncAvailable = !(dataSyncStore instanceof PostgresDataSyncStore) || dataSyncStore.isAvailable();
+    res.status(syncAvailable ? 200 : 503).json({
+      status: syncAvailable ? 'aktif' : 'tidak-tersedia',
+      syncStorage: {
+        driver: syncStorage,
+        available: syncAvailable,
+        scope: 'sync-collections-only',
+        identity: 'firebase',
+        rbac: 'file',
+        customerPortal: 'file',
+        mediaMetadata: 'file'
+      },
       sistem: 'AMS Integrated System - PT Anugrahmitra Selaras',
       versi: '2.4.0-cdakb',
       deploymentEnv: envInfo.deploymentEnv,
       isStaging: envInfo.isStaging,
       standar: ['CDAKB Permenkes 4/2014', 'CPAKB Permenkes 20/2017', 'SDAK OSS-RBA', 'ISO 13485:2016'],
       basisData:
-        dbDriverManager.getActiveDriver() === 'firebase'
+        syncStorage === 'postgres'
+          ? 'PostgreSQL sync collections; Firebase identity/cloud and file-backed RBAC/portal/media retained'
+          : dbDriverManager.getActiveDriver() === 'firebase'
           ? 'Firebase Firestore (Staging/Dev) + Server Real-Time Sync'
           : 'PocketBase Server + Persistent JSON Store + WebSocket',
       databaseDriver: dbDriverManager.getActiveDriver(),
@@ -832,7 +876,7 @@ async function startServer() {
       rbacAktif: true,
       realtimeSyncAktif: true,
       needsInitialSetup: rbacStore.needsInitialSetup(),
-      syncRevision: dataSyncStore.getRevision(),
+      syncRevision: syncAvailable ? dataSyncStore.getRevision() : null,
       klienTerhubung: syncClients.size,
       waktuServer: new Date().toISOString()
     });
@@ -968,7 +1012,13 @@ async function startServer() {
     });
   });
 
-  app.post('/api/firebase/hydrate', async (req, res) => {
+  app.post('/api/firebase/hydrate', asyncHandler(async (req, res) => {
+    if (dataSyncStore instanceof PostgresDataSyncStore) {
+      return res.status(409).json({
+        error: 'POSTGRES_RECONCILIATION_REQUIRED',
+        pesan: 'Pemulihan cloud ke PostgreSQL harus melalui migrasi dan rekonsiliasi eksplisit.'
+      });
+    }
     const body = (req.body || {}) as {
       idToken?: string;
       roles?: any[];
@@ -1024,9 +1074,9 @@ async function startServer() {
       });
     }
 
-    let syncRes: ReturnType<typeof dataSyncStore.hydrateFromCloud>;
+    let syncRes: Awaited<ReturnType<typeof dataSyncStore.hydrateFromCloud>>;
     try {
-      syncRes = body.entries ? dataSyncStore.hydrateFromCloud(body.entries) : { appliedKeys: [], revision: dataSyncStore.getRevision() };
+      syncRes = body.entries ? await dataSyncStore.hydrateFromCloud(body.entries) : { appliedKeys: [], revision: dataSyncStore.getRevision() };
     } catch (error) {
       console.error('[firebase-hydrate] Pemulihan data sinkronisasi gagal.', error);
       return res.status(500).json({
@@ -1080,7 +1130,7 @@ async function startServer() {
       revision: syncRes.revision,
       ...(peringatanSnapshot ? { peringatan: peringatanSnapshot } : {})
     });
-  });
+  }));
 
   app.get('/api/system/db-config', (req, res) => {
     const fbCfg = readFirebaseClientConfig();
@@ -1088,6 +1138,7 @@ async function startServer() {
     const envInfo = resolveDeploymentEnvironment();
     res.set('Cache-Control', 'no-store').json({
       activeDriver: summary.activeDriver,
+      syncStorageDriver: syncStorage,
       deploymentEnv: envInfo.deploymentEnv,
       isStaging: envInfo.isStaging,
       updatedAt: summary.updatedAt,
@@ -1120,6 +1171,12 @@ async function startServer() {
   });
 
   app.post('/api/system/db-driver', requireAuth, (req, res) => {
+    if (syncStorage === 'postgres') {
+      return res.status(409).json({
+        error: 'POSTGRES_MIGRATION_ACTIVE',
+        pesan: 'Perubahan driver cloud ditahan selama sync PostgreSQL aktif; gunakan prosedur migrasi dan rollback.'
+      });
+    }
     const permsIt = req.auth!.role.permissions['it-traceability'] || [];
     const permsRbac = req.auth!.role.permissions['rbac-admin'] || [];
     const boleh =
@@ -1533,7 +1590,7 @@ async function startServer() {
     res.set('Cache-Control', 'no-store').json({ ...state, versions, allowedKeys, writableKeys, deletableKeys });
   });
 
-  app.put('/api/sync/keys/:key', requireAuth, (req, res) => {
+  app.put('/api/sync/keys/:key', requireAuth, asyncHandler(async (req, res) => {
     if (rejectStaleSyncIdentity(req, res)) return;
     const { key } = req.params;
     if (isLegacyRbacSyncKey(key)) {
@@ -1626,9 +1683,9 @@ async function startServer() {
       }
     }
 
-    let synced: ReturnType<typeof dataSyncStore.setKey>;
+    let synced: Awaited<ReturnType<typeof dataSyncStore.setKey>>;
     try {
-      synced = dataSyncStore.setKey(key, valueToSave, req.auth!.user.username, expectedVersion);
+      synced = await dataSyncStore.setKey(key, valueToSave, req.auth!.user.username, expectedVersion);
     } catch (error) {
       if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
       console.error('[sync] Penyimpanan perubahan gagal.', error);
@@ -1653,7 +1710,7 @@ async function startServer() {
       if (currentDraft && adalahKonfigurasiSitus(currentDraft)) {
         const mergedDraft = mergeCatalogIntoDraftConfig(currentDraft, valueToSave, req.auth!.user.fullName);
         if (mergedDraft) {
-          const syncedDraft = dataSyncStore.setKey('website_draft', mergedDraft, req.auth!.user.username);
+          const syncedDraft = await dataSyncStore.setKey('website_draft', mergedDraft, req.auth!.user.username);
           latestRevision = Math.max(latestRevision, syncedDraft.revision);
           broadcastSyncUpdate('website_draft', syncedDraft.entry, syncedDraft.revision);
         }
@@ -1665,7 +1722,7 @@ async function startServer() {
       if (currentSnapshot && adalahKonfigurasiSitus(currentSnapshot)) {
         const merged = mergeCatalogIntoPublishedSnapshot(currentSnapshot, valueToSave, req.auth!.user.fullName);
         if (merged) {
-          const syncedPub = dataSyncStore.setKey('website_published', merged, req.auth!.user.username);
+          const syncedPub = await dataSyncStore.setKey('website_published', merged, req.auth!.user.username);
           if (!tulisSalinanSnapshot(merged)) peringatan.push(PERINGATAN_SALINAN_SNAPSHOT);
           latestRevision = Math.max(latestRevision, syncedPub.revision);
           broadcastSyncUpdate('website_published', syncedPub.entry, syncedPub.revision);
@@ -1682,9 +1739,9 @@ async function startServer() {
       updatedBy: synced.entry.updatedBy,
       ...(peringatan.length ? { peringatan: peringatan.join(' ') } : {})
     });
-  });
+  }));
 
-  app.delete('/api/sync/keys/:key', requireAuth, (req, res) => {
+  app.delete('/api/sync/keys/:key', requireAuth, asyncHandler(async (req, res) => {
     if (rejectStaleSyncIdentity(req, res)) return;
     const { key } = req.params;
     if (isLegacyRbacSyncKey(key)) {
@@ -1720,9 +1777,9 @@ async function startServer() {
     if (expectedVersion === null) {
       return res.status(400).json({ error: 'INVALID_SYNC_VERSION', pesan: 'Header If-Match harus berisi satu versi bilangan bulat nonnegatif.' });
     }
-    let result: ReturnType<typeof dataSyncStore.deleteKey>;
+    let result: Awaited<ReturnType<typeof dataSyncStore.deleteKey>>;
     try {
-      result = dataSyncStore.deleteKey(key, expectedVersion);
+      result = await dataSyncStore.deleteKey(key, expectedVersion);
     } catch (error) {
       if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
       console.error('[sync] Penghapusan gagal disimpan.', error);
@@ -1733,9 +1790,9 @@ async function startServer() {
       broadcastSyncDelete(key, result.revision, result.version, sourceClientId);
     }
     res.json({ ok: true, key, deleted: result.deleted, version: result.version, revision: result.revision });
-  });
+  }));
 
-  app.post('/api/sync/batch', requireAuth, (req, res) => {
+  app.post('/api/sync/batch', requireAuth, asyncHandler(async (req, res) => {
     if (rejectStaleSyncIdentity(req, res)) return;
     const body = (req.body || {}) as {
       updates?: Record<string, unknown>;
@@ -1868,9 +1925,9 @@ async function startServer() {
       }
     }
 
-    let result: ReturnType<typeof dataSyncStore.setBatch>;
+    let result: Awaited<ReturnType<typeof dataSyncStore.setBatch>>;
     try {
-      result = dataSyncStore.setBatch(sanitizedUpdates, deletes, req.auth!.user.username, parsedExpectedVersions);
+      result = await dataSyncStore.setBatch(sanitizedUpdates, deletes, req.auth!.user.username, parsedExpectedVersions);
     } catch (error) {
       if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
       console.error('[sync] Penyimpanan batch gagal.', error);
@@ -1901,7 +1958,7 @@ async function startServer() {
           req.auth!.user.fullName
         );
         if (mergedDraft) {
-          const syncedDraft = dataSyncStore.setKey('website_draft', mergedDraft, req.auth!.user.username);
+          const syncedDraft = await dataSyncStore.setKey('website_draft', mergedDraft, req.auth!.user.username);
           latestRevision = Math.max(latestRevision, syncedDraft.revision);
           broadcastSyncUpdate('website_draft', syncedDraft.entry, syncedDraft.revision);
         }
@@ -1919,7 +1976,7 @@ async function startServer() {
           req.auth!.user.fullName
         );
         if (merged) {
-          const syncedPub = dataSyncStore.setKey('website_published', merged, req.auth!.user.username);
+          const syncedPub = await dataSyncStore.setKey('website_published', merged, req.auth!.user.username);
           if (!tulisSalinanSnapshot(merged)) peringatan.push(PERINGATAN_SALINAN_SNAPSHOT);
           latestRevision = Math.max(latestRevision, syncedPub.revision);
           broadcastSyncUpdate('website_published', syncedPub.entry, syncedPub.revision);
@@ -1940,9 +1997,9 @@ async function startServer() {
       deletedVersions: dataSyncStore.getVersions(result.deleted),
       ...(peringatan.length ? { peringatan: peringatan.join(' ') } : {})
     });
-  });
+  }));
 
-  app.post('/api/sync/purge-dummy', requireAuth, (req, res) => {
+  app.post('/api/sync/purge-dummy', requireAuth, asyncHandler(async (req, res) => {
     const permsIt = req.auth!.role.permissions['it-traceability'] || [];
     const permsRbac = req.auth!.role.permissions['rbac-admin'] || [];
     const bolehPurge =
@@ -2040,9 +2097,9 @@ async function startServer() {
       parsedExpectedVersions[key] = value;
     }
 
-    let result: ReturnType<typeof dataSyncStore.setBatch>;
+    let result: Awaited<ReturnType<typeof dataSyncStore.setBatch>>;
     try {
-      result = dataSyncStore.setBatch(updates, deletes, req.auth!.user.username, parsedExpectedVersions);
+      result = await dataSyncStore.setBatch(updates, deletes, req.auth!.user.username, parsedExpectedVersions);
     } catch (error) {
       if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
       console.error('[sync] Penyimpanan purge/pemulihan gagal.', error);
@@ -2088,9 +2145,9 @@ async function startServer() {
       versions,
       deleted: result.deleted
     });
-  });
+  }));
 
-  app.post('/api/sync/reset', requirePermission('rbac-admin', 'delete'), (req, res) => {
+  app.post('/api/sync/reset', requirePermission('rbac-admin', 'delete'), asyncHandler(async (req, res) => {
     const restrictedHrisKey = Object.keys(dataSyncStore.getAllState().entries)
       .find((key) => isHrisPersonalSyncKey(key) && !canDeleteSyncKey(req.auth!.role, key));
     if (restrictedHrisKey) {
@@ -2116,7 +2173,7 @@ async function startServer() {
     }
     let revision: number;
     try {
-      revision = dataSyncStore.resetAll(body.expectedRevision);
+      revision = await dataSyncStore.resetAll(body.expectedRevision);
     } catch (error) {
       if (error instanceof SyncRevisionConflictError) return sendSyncRevisionConflict(res, error);
       console.error('[sync] Reset state gagal.', error);
@@ -2140,7 +2197,7 @@ async function startServer() {
       detail: 'Reset seluruh state sinkronisasi server ke bawaan awal.'
     });
     res.json({ ok: true, revision });
-  });
+  }));
 
   app.get('/api/system/deployment-guides', requirePermission('it-traceability', 'view'), (_req, res) => {
     res.status(410).json({
@@ -2547,7 +2604,7 @@ async function startServer() {
   });
 
   const rfqHits = new Map<string, { count: number; reset: number }>();
-  app.post('/api/website/rfq', (req, res) => {
+  app.post('/api/website/rfq', asyncHandler(async (req, res) => {
     const sekarang = Date.now();
     const ip = req.ip || req.socket.remoteAddress || 'tidak-diketahui';
     let hit = rfqHits.get(ip);
@@ -2586,9 +2643,9 @@ async function startServer() {
       }
       return res.set('Cache-Control', 'no-store').json({ ok: true, nomorProspek: sebelumnya.nomorProspek });
     }
-    let synced: ReturnType<typeof dataSyncStore.setKey>;
+    let synced: Awaited<ReturnType<typeof dataSyncStore.setKey>>;
     try {
-      synced = dataSyncStore.setKey(KUNCI_RFQ_WEBSITE, [hasil.prospek, ...daftar], 'website-public');
+      synced = await dataSyncStore.setKey(KUNCI_RFQ_WEBSITE, [hasil.prospek, ...daftar], 'website-public');
     } catch (error) {
       console.error('[website-rfq] Permintaan gagal disimpan.', error);
       return res.status(500).json({ pesan: 'Permintaan belum dapat disimpan. Coba lagi atau gunakan surel/WhatsApp.' });
@@ -2599,7 +2656,7 @@ async function startServer() {
       console.error('[website-rfq] Permintaan tersimpan, tetapi siaran realtime gagal.', error);
     }
     return res.status(201).set('Cache-Control', 'no-store').json({ ok: true, nomorProspek: hasil.prospek.nomorProspek });
-  });
+  }));
 
   const translationHits = new Map<string, { count: number; reset: number }>();
   const TRANSLATION_WINDOW_MS = 15 * 60 * 1000;
@@ -2666,7 +2723,7 @@ async function startServer() {
     return true;
   };
 
-  app.put('/api/website/published', (req, res) => {
+  app.put('/api/website/published', asyncHandler(async (req, res) => {
     const token = String(req.headers['x-ams-admin-token'] || '');
     const viaAdminToken =
       Boolean(AMS_ADMIN_TOKEN) &&
@@ -2708,9 +2765,9 @@ async function startServer() {
     const pelaku = req.auth ? req.auth.user.fullName : 'Admin Token API';
     const terautentikasi: Record<string, unknown> = { ...kandidat, lastModifiedBy: pelaku };
     const isian = JSON.stringify(terautentikasi, null, 2);
-    let synced: ReturnType<typeof dataSyncStore.setKey>;
+    let synced: Awaited<ReturnType<typeof dataSyncStore.setKey>>;
     try {
-      synced = dataSyncStore.setKey(
+      synced = await dataSyncStore.setKey(
         'website_published',
         terautentikasi,
         req.auth ? req.auth.user.username : 'admin-token'
@@ -2758,7 +2815,15 @@ async function startServer() {
       ...(peringatan.length ? { peringatan: peringatan.join(' ') } : {}),
       byte: Buffer.byteLength(isian)
     });
-  });
+  }));
+
+  app.use(((error: unknown, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
+    if (error instanceof SyncRevisionConflictError) return sendSyncRevisionConflict(res, error);
+    console.error('[server] Permintaan gagal sebelum respons selesai.', error);
+    res.status(500).json({ error: 'REQUEST_FAILED', pesan: 'Permintaan gagal; periksa status penyimpanan sebelum mencoba ulang.' });
+  }) as express.ErrorRequestHandler);
 
   // Vite middleware in dev or static files in production
   if (process.env.NODE_ENV === 'production') {

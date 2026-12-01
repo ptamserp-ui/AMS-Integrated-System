@@ -13,13 +13,14 @@ sudo -v
     sed "s/ams_sync_shadow/$SCHEMA/g" "$ROOT/server/postgres/migrations/$file"
   done
   sed "s/ams_sync_shadow/$SCHEMA/g" "$ROOT/tests/postgres/sync-shadow-smoke.sql"
+  sed "s/ams_sync_shadow/$SCHEMA/g" "$ROOT/tests/postgres/sync-shadow-access.sql"
   printf '%s\n' 'ROLLBACK;'
 } | sudo -u postgres -- psql -X -v ON_ERROR_STOP=1 -q -d "$DB"
 
 remaining="$(sudo -u postgres -- psql -X -v ON_ERROR_STOP=1 -Atq -d "$DB" \
-  -c "SELECT count(*) FROM pg_namespace WHERE nspname = '$SCHEMA'")"
+  -c "SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = '$SCHEMA') + (SELECT count(*) FROM pg_roles WHERE rolname = '${SCHEMA}_access_probe')")"
 if [[ "$remaining" != 0 ]]; then
-  echo "Skema uji masih ada; hentikan dan periksa sebelum tindakan lain." >&2
+  echo "Skema atau role uji masih ada; hentikan dan periksa sebelum tindakan lain." >&2
   exit 1
 fi
-echo "POSTGRES_SHADOW_TEST_OK: transaksi sintetis di-rollback, skema uji tidak tersisa."
+echo "POSTGRES_SHADOW_TEST_OK: transaksi sintetis di-rollback, skema dan role uji tidak tersisa."

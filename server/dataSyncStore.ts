@@ -17,11 +17,16 @@ export interface PublicWebsiteMedia {
   bytes: Buffer;
 }
 
-interface AppStateDatabase {
+export interface AppStateDatabase {
   version: number;
   revision: number;
   entries: Record<string, SyncEntry>;
   keyVersions: Record<string, number>;
+}
+
+export interface SyncStatePersistence {
+  read(): AppStateDatabase;
+  write(state: AppStateDatabase): void;
 }
 
 export interface SyncVersionConflict {
@@ -487,16 +492,23 @@ export function mergeCatalogIntoDraftConfig(
 }
 
 export class ServerDataSyncStore {
-  private readonly dbFile: string;
+  private readonly dbFile?: string;
+  private readonly persistence?: SyncStatePersistence;
   private state: AppStateDatabase;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string | SyncStatePersistence) {
+    if (typeof dataDir !== 'string') {
+      this.persistence = dataDir;
+      this.state = dataDir.read();
+      return;
+    }
     fs.mkdirSync(dataDir, { recursive: true });
     this.dbFile = path.join(dataDir, 'app-state.json');
     this.state = this.loadState();
   }
 
   private loadState(): AppStateDatabase {
+    if (!this.dbFile) throw new Error('Lokasi state sinkronisasi belum dikonfigurasi.');
     const parsed = readJsonFileIfPresent(this.dbFile, 'State sinkronisasi');
     if (parsed !== undefined) {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -538,6 +550,11 @@ export class ServerDataSyncStore {
   }
 
   private persist(next: AppStateDatabase = this.state): void {
+    if (this.persistence) {
+      this.persistence.write(next);
+      return;
+    }
+    if (!this.dbFile) throw new Error('Lokasi state sinkronisasi belum dikonfigurasi.');
     const tmp = `${this.dbFile}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf8', flag: 'wx' });
     fs.renameSync(tmp, this.dbFile);

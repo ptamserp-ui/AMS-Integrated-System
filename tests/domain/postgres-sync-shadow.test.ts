@@ -10,6 +10,7 @@ const snapshotMigration = readFileSync(new URL('../../server/postgres/migrations
 const reconciliationMigration = readFileSync(new URL('../../server/postgres/migrations/005_sync_snapshot_reconciliation.sql', import.meta.url), 'utf8');
 const contractMigration = readFileSync(new URL('../../server/postgres/migrations/006_sync_contract.sql', import.meta.url), 'utf8');
 const vpsSmokeTest = readFileSync(new URL('../postgres/sync-shadow-smoke.sql', import.meta.url), 'utf8');
+const vpsAccessTest = readFileSync(new URL('../postgres/sync-shadow-access.sql', import.meta.url), 'utf8');
 
 describe('Prototipe sinkronisasi PostgreSQL terisolasi', () => {
   let db: PGlite;
@@ -38,9 +39,11 @@ describe('Prototipe sinkronisasi PostgreSQL terisolasi', () => {
   it('menjalankan skenario sintetis yang sama dengan smoke test VPS', async () => {
     await db.exec('BEGIN');
     await db.exec(vpsSmokeTest);
+    await db.exec(vpsAccessTest);
     await db.exec('ROLLBACK');
     const state = (await db.query<{ result: unknown }>('SELECT ams_sync_shadow.read_state() AS result')).rows[0].result;
     expect(state).toEqual({ revision: 0, entries: {}, keyVersions: {} });
+    expect((await db.query("SELECT rolname FROM pg_roles WHERE rolname = 'ams_sync_shadow_access_probe'")).rows).toHaveLength(0);
   });
 
   it('menyediakan snapshot dan hasil batch konsisten dengan versi tombstone', async () => {

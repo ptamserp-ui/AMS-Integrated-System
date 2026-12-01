@@ -28,6 +28,26 @@ Angka ini adalah baseline operasional, bukan hasil load test. Sediakan backup te
 - Jangan mengarahkan domain produksi ke VPS baru sebelum staging, pemulihan data, login, sinkronisasi, DNS, dan TLS diverifikasi. Jangan jalankan dua VPS aktif dengan state lokal masing-masing tanpa rencana cutover.
 - Konfigurasi `VITE_FIREBASE_*` diperlukan saat build. Kredensial Firebase Admin serta `SESSION_SECRET` dan `INITIAL_SETUP_TOKEN` hanya disimpan di server, tidak di Git, chat, atau log.
 
+### Runtime sync PostgreSQL opt-in
+
+Implementasi `AMS_SYNC_STORE=postgres` menyimpan **koleksi sinkronisasi saja** di `ams_runtime.sync_state` dan jurnal snapshot lengkap di `ams_runtime.sync_journal`. Ini berbeda dari skema eksperimen `ams_sync_shadow`, bukan cutover seluruh AMS, dan belum diverifikasi melalui runtime PostgreSQL VPS. Default `AMS_SYNC_STORE=file` tidak berubah.
+
+- Satu koneksi PostgreSQL langsung per proses mempertahankan advisory lock writer; jangan menggunakan transaction-pooling proxy atau beberapa instance AMS. Role aplikasi memerlukan `CONNECT` database, `USAGE` schema, `SELECT, UPDATE` pada `sync_state`, serta `SELECT, INSERT` pada `sync_journal`; jangan beri hak menghapus jurnal atau menjadikan role runtime pemilik schema. Role migrasi/impor harus terpisah dan terlindungi.
+- Mutasi memakai transaksi PostgreSQL, pemeriksaan snapshot terkunci, versi per koleksi dan jurnal sebelum respons sukses. Hasil commit ambigu atau koneksi putus membuat adapter tidak tersedia, tanpa fallback ke file. Health merespons 503; restart hanya setelah rekonsiliasi. Jurnal bukan bukti rollback lintas sumber tanpa kehilangan transaksi.
+- Jurnal menyimpan seluruh snapshot setiap revisi: perhitungkan pertumbuhan disk, batas waktu query, retensi dan backup. Jangan menghapus riwayat sebelum rancangan pemulihan disetujui.
+- RBAC, identitas, Customer Portal, metadata media dan audit terpisah **masih memakai penyimpanan sebelumnya**. File unggahan dan seluruh sumber lama tetap dipertahankan. Login Firebase tetap berjalan; browser versi baru tidak menerapkan atau mencerminkan koleksi Firestore ketika sync PostgreSQL aktif, dan endpoint hydrate menolak pemulihan cloud otomatis. Sinkronisasi RBAC yang masih legacy tidak ikut dimigrasikan.
+- Seluruh browser/PWA harus diperbarui dan antrean semua perangkat harus direkonsiliasi sebelum aktivasi. Versi koleksi dan tombstone impor dipertahankan, tetapi klien lama dapat tetap memakai Firestore secara langsung. Jangan membersihkan cache, localStorage atau antrean untuk memaksa migrasi.
+
+Persiapan operator pada **database terisolasi**, bukan perintah cutover otomatis:
+
+1. Verifikasi backup terenkripsi seluruh sumber, salinan offsite, restore lengkap, hak akses, pemetaan akun dan rencana rollback/replay. Memilih melewati tes pengembangan tidak menghapus prasyarat keselamatan data ini.
+2. Tinjau [migrasi runtime 007](../server/postgres/migrations/007_sync_runtime.sql). Pasang sebagai role migrasi pada target yang dipastikan benar dengan `psql -X -v ON_ERROR_STOP=1 --single-transaction -f ...`; schema harus belum ada. Migrasi tidak dijalankan otomatis oleh server atau script deploy, dan tidak mengubah schema shadow.
+3. Siapkan role runtime dengan hak minimum di atas. Sediakan `AMS_POSTGRES_URL` lewat environment server terlindungi, tidak melalui argument CLI, build frontend, Git atau chat. Koneksi CLI impor tidak otomatis membaca `.env.staging`. Jangan gunakan role superuser pada aplikasi.
+4. Setelah seluruh writer lama benar-benar dibekukan dan sumber direkonsiliasi, jalankan `npm run postgres:import-sync -- <path-snapshot-konsisten.json> --write-freeze-confirmed` sebagai operator berizin pada target kosong. Importer memeriksa format, versi, tombstone, file sementara, perubahan sumber dan kesamaan target dalam transaksi. Target berisi data ditolak; tidak ada overwrite atau replay otomatis. Simpan snapshot sumber dan bukti agregat; jangan mengirim isinya ke chat.
+5. Jangan mengaktifkan `AMS_SYNC_STORE=postgres` pada layanan aktif sebelum hasil runtime terisolasi, kompatibilitas klien, rekonsiliasi, pemulihan dan persetujuan tersedia. Server menolak startup bila snapshot/jurnal belum sesuai; tidak membuat database kosong pengganti. Jangan mengembalikan ke `file` setelah transaksi PostgreSQL baru tanpa rekonsiliasi/replay karena file lama sudah tertinggal.
+
+`/api/health` dan `/api/system/db-config` membedakan driver koleksi sync dari driver legacy. Health `aktif` bukan bukti migrasi lengkap, backup lengkap atau kesiapan produksi. Tidak ada perubahan pada Firebase atau layanan aplikasi lain yang diperlukan oleh persiapan ini.
+
 ### 3. Provisioning pertama kali di Ubuntu
 
 Langkah ini untuk **VPS Ubuntu baru**, dijalankan melalui SSH sebagai administrator dengan `sudo`. Sesuaikan port SSH bila bukan 22. Pastikan akses SSH sudah diizinkan sebelum mengaktifkan UFW:

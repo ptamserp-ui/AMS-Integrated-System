@@ -27,6 +27,7 @@
     "auth:reset-dev": "tsx scripts/bootstrap-dev.ts --request-reset",
     "cek:ereport": "tsx scripts/cek-ereport-gudang.ts",
     "deploy:check": "tsx scripts/release-check.ts",
+    "postgres:import-sync": "tsx scripts/import-postgres-sync.ts",
     "verifikasi": "npm run lint && npm run lint:rules && npm run test && npm run cek:semua && npm run build"
   },
   "dependencies": {
@@ -48,6 +49,7 @@
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "pocketbase": "^0.28.2",
+    "pg": "^8.16.3",
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
@@ -58,6 +60,7 @@
     "@electric-sql/pglite": "^0.6.0",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
+    "@types/pg": "^8.15.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",

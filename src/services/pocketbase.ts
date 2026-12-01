@@ -361,6 +361,7 @@ export class AMSDatabaseManager {
   private isOnlineBrowser: boolean =
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
   private activeDbDriver: 'firebase' | 'pocketbase' = 'firebase';
+  private syncStorageDriver: 'file' | 'postgres' | null = null;
   private firebaseUserInfo: { uid: string; email: string; displayName: string } | null = null;
   private firebaseSyncedAt: string | null = null;
   private firebaseSyncError: string | null = null;
@@ -425,30 +426,50 @@ export class AMSDatabaseManager {
         credentials: 'include',
         headers: token ? { Authorization: `Bearer ${token}` } : undefined
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`Konfigurasi penyimpanan server gagal dibaca (HTTP ${res.status}).`);
       const data = (await res.json()) as {
         activeDriver?: 'firebase' | 'pocketbase';
+        syncStorageDriver?: 'file' | 'postgres';
         pocketbaseArchive?: Record<string, unknown>;
       };
+      if (data.syncStorageDriver !== undefined && data.syncStorageDriver !== 'file' && data.syncStorageDriver !== 'postgres') {
+        throw new Error('Driver penyimpanan sync server tidak dikenali.');
+      }
+      if (data.activeDriver !== 'firebase' && data.activeDriver !== 'pocketbase') {
+        throw new Error('Konfigurasi driver server tidak valid.');
+      }
       if (data.activeDriver === 'firebase' || data.activeDriver === 'pocketbase') {
         this.activeDbDriver = data.activeDriver;
+        this.syncStorageDriver = data.syncStorageDriver === 'postgres' ? 'postgres' : 'file';
+        if (this.syncStorageDriver === 'postgres' && this.firebaseUnsubRealtime) {
+          this.firebaseUnsubRealtime();
+          this.firebaseUnsubRealtime = null;
+        }
       }
       if (data.pocketbaseArchive) {
         this.pocketbaseArchiveConfig = data.pocketbaseArchive;
       }
+      if (this.syncStorageDriver === 'file') this.pasangRealtimeFirestore();
       this.updateConnectionStatusLabel();
-    } catch {
-      /* abaikan bila server belum siap */
+    } catch (error) {
+      this.syncStorageDriver = null;
+      this.firebaseUnsubRealtime?.();
+      this.firebaseUnsubRealtime = null;
+      this.firebaseSyncError = error instanceof Error ? error.message : 'Konfigurasi penyimpanan server belum terverifikasi.';
+      console.error('[sync] Sinkronisasi cloud ditahan sampai konfigurasi server terverifikasi.', this.firebaseSyncError);
+      this.updateConnectionStatusLabel();
     }
   }
 
   private pasangRealtimeFirestore() {
+    if (this.syncStorageDriver !== 'file') return;
     if (typeof window === 'undefined') return;
     if (this.firebaseUnsubRealtime) return;
     if (!authFirebase.currentUser?.emailVerified) return;
 
     this.firebaseUnsubRealtime = attachFirestoreRealtimeSync({
       onEntriesChanged: (entries) => {
+        if (this.syncStorageDriver !== 'file') return;
         const changed: string[] = [];
         let perluBacaServer = false;
         for (const [key, entry] of Object.entries(entries)) {
@@ -469,6 +490,7 @@ export class AMSDatabaseManager {
         if (perluBacaServer && this.getAuthTokenFromStorage()) void this.syncFromServer(false);
       },
       onEntriesRemoved: (removedKeys) => {
+        if (this.syncStorageDriver !== 'file') return;
         let perluBacaServer = false;
         let berubah = false;
         for (const key of removedKeys) {
@@ -859,7 +881,9 @@ export class AMSDatabaseManager {
           : 'Offline — Penyimpanan Lokal Aktif';
     } else if (this.activeSyncKeys.size > 0) {
       this.syncStateStatus = 'syncing';
-      this.connectionStatusText = 'Menyinkronkan Perubahan ke Server & Cloud...';
+      this.connectionStatusText = this.syncStorageDriver === 'postgres'
+        ? 'Menyinkronkan Perubahan ke Server PostgreSQL...'
+        : 'Menyinkronkan Perubahan ke Server & Cloud...';
     } else if (this.pendingSyncKeys.size > 0) {
       this.syncStateStatus = this.lastSyncError ? 'error' : 'pending';
       this.connectionStatusText = this.lastSyncError
@@ -868,6 +892,11 @@ export class AMSDatabaseManager {
     } else if (this.lastSyncError) {
       this.syncStateStatus = 'error';
       this.connectionStatusText = `Sinkronisasi Ditolak/Gagal: ${this.lastSyncError}`;
+    } else if (this.syncStorageDriver === 'postgres') {
+      this.syncStateStatus = 'idle';
+      this.connectionStatusText = this.wsConnected
+        ? 'Sync PostgreSQL Aktif (WebSocket Terhubung)'
+        : 'Mode Sync PostgreSQL — Menunggu Koneksi Server';
     } else if (this.activeDbDriver === 'firebase' && this.firebaseUserInfo) {
       this.syncStateStatus = 'idle';
       this.connectionStatusText = `Firebase Firestore Aktif (${this.firebaseUserInfo.email})`;
@@ -5729,6 +5758,7 @@ export class AMSDatabaseManager {
   }
 
   private async mirrorOpToFirestore(key: string, op: SyncOp, version: number): Promise<void> {
+    if (this.syncStorageDriver !== 'file') return;
     if (!authFirebase.currentUser?.emailVerified) return;
     const actor = this.firebaseUserInfo?.email || 'ams-admin';
     try {
@@ -5810,6 +5840,15 @@ export class AMSDatabaseManager {
     usersSynced: number;
     pesan: string;
   }> {
+    await this.muatKonfigurasiDriverServer();
+    if (this.syncStorageDriver !== 'file') {
+      const pesan = this.syncStorageDriver === 'postgres'
+        ? 'Sync koleksi memakai PostgreSQL; pemulihan Firebase memerlukan rekonsiliasi migrasi. Login Firebase tetap tersedia.'
+        : 'Konfigurasi penyimpanan server belum terverifikasi; sinkronisasi cloud ditahan.';
+      this.firebaseSyncError = pesan;
+      this.updateConnectionStatusLabel();
+      return { ok: false, pulledEntries: 0, pushedEntries: 0, rolesSynced: 0, usersSynced: 0, pesan };
+    }
     if (this.syncHoldReason || (this.hasPendingOfflineChanges() && !this.identitasSyncSiap())) {
       return {
         ok: false,
