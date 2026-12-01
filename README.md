@@ -83,7 +83,7 @@ Menu ERP mencakup modul dan ruang kerja berikut:
 
 Deployment Linux staging `7acfb5a` dilaporkan berhasil pada 1 Desember 2026; pemeriksaan health publik menunjukkan sync masih memakai file dan Firebase terhubung. CI otomatis rilis tersebut gagal meskipun build deploy berhasil. Push kode, health aktif atau deployment tidak otomatis berarti seluruh modul lulus; lihat [evaluasi staging](docs/evaluasi-staging.md) untuk bukti dan batasnya.
 
-Perbaikan quality gate telah diverifikasi lokal pada Windows: `npm run verifikasi` lulus dengan 49 file / 593 tes, seluruh penjaga gudang serta build client/server. Publikasi perbaikan dan CI GitHub Node 24 belum dibuktikan; ini bukan hasil deployment atau migrasi PostgreSQL penuh.
+Perbaikan quality gate telah diverifikasi lokal pada Windows: `npm run verifikasi` lulus dengan 49 file / 593 tes, seluruh penjaga gudang serta build client/server. Perbaikan dipush sebagai `550a657` dan [CI GitHub](https://github.com/ptamserp-ui/AMS-Integrated-System/actions/runs/46588843678) lulus pada Ubuntu/Node 24. Bukti ini tidak menyatakan deployment atau migrasi PostgreSQL telah selesai.
 
 ---
 

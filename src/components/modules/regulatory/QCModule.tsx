@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import AuditReportModal from './AuditReportModal';
 import { unduhAuditInternalCsv } from '../../../utils/auditInternalIso13485';
+import { drafInspeksiQC, validasiInspeksiQC } from '../../../utils/formInspeksiQC';
 
 export default function QCModule() {
   const dbTick = useDbTick(['inspeksi_qc', 'audit_internal_iso']);
@@ -46,19 +47,8 @@ export default function QCModule() {
   const auditTerkini = auditList[0] || null;
 
   // New QC Form
-  const [formData, setFormData] = useState<Partial<InspeksiQC>>({
-    jenisInspeksi: 'Barang Masuk Gudang',
-    namaBarang: '',
-    nomorBatch: '',
-    jumlahDiperiksa: 10,
-    tanggalInspeksi: new Date().toISOString().split('T')[0],
-    inspektur: 'Hendra Setiawan (QC Officer)',
-    kondisiFisik: 'Baik & Utuh',
-    kebersihan: 'Memenuhi Syarat',
-    tanggalKedaluwarsa: '2028-12-31',
-    hasilPemeriksaan: 'Lolos (Released)',
-    catatanPJT: 'Label bahasa Indonesia dan nomor izin edar Kemenkes RI terverifikasi.'
-  });
+  const [formData, setFormData] = useState(() => drafInspeksiQC(new Date().toISOString().split('T')[0]));
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleJalankanAuditOtomatisQC = () => {
     setIsScanning(true);
@@ -99,25 +89,21 @@ export default function QCModule() {
 
   const handleSaveQC = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.namaBarang || !formData.nomorBatch) return;
+    const hasil = validasiInspeksiQC(formData);
+    if (!hasil.ok) {
+      setFormError(hasil.pesan);
+      return;
+    }
 
     const newItem: InspeksiQC = {
       id: 'QC-' + Date.now(),
       nomorLaporan: `QC/IN/2024/05/${String(inspeksiList.length + 1).padStart(3, '0')}`,
-      jenisInspeksi: formData.jenisInspeksi as InspeksiQC['jenisInspeksi'],
-      namaBarang: formData.namaBarang || '',
-      nomorBatch: formData.nomorBatch || '',
-      jumlahDiperiksa: Number(formData.jumlahDiperiksa) || 1,
-      tanggalInspeksi: formData.tanggalInspeksi || new Date().toISOString().split('T')[0],
-      inspektur: formData.inspektur || 'QC Team',
-      kondisiFisik: formData.kondisiFisik as InspeksiQC['kondisiFisik'],
-      kebersihan: formData.kebersihan as InspeksiQC['kebersihan'],
-      tanggalKedaluwarsa: formData.tanggalKedaluwarsa || '2028-12-31',
-      hasilPemeriksaan: formData.hasilPemeriksaan as InspeksiQC['hasilPemeriksaan'],
-      catatanPJT: formData.catatanPJT || 'Memenuhi syarat rilis CDAKB.'
+      ...hasil.data
     };
 
     db.addInspeksiQC(newItem);
+    setFormData(drafInspeksiQC(new Date().toISOString().split('T')[0]));
+    setFormError(null);
     setIsModalOpen(false);
   };
 
@@ -746,8 +732,9 @@ export default function QCModule() {
                   <input
                     type="number"
                     min={1}
-                    value={formData.jumlahDiperiksa}
-                    onChange={(e) => setFormData({ ...formData, jumlahDiperiksa: Number(e.target.value) })}
+                    required
+                    value={formData.jumlahDiperiksa ?? ''}
+                    onChange={(e) => setFormData({ ...formData, jumlahDiperiksa: e.target.value === '' ? undefined : Number(e.target.value) })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
@@ -757,10 +744,12 @@ export default function QCModule() {
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Kondisi Kemasan Fisik</label>
                   <select
-                    value={formData.kondisiFisik}
-                    onChange={(e) => setFormData({ ...formData, kondisiFisik: e.target.value as InspeksiQC['kondisiFisik'] })}
+                    required
+                    value={formData.kondisiFisik ?? ''}
+                    onChange={(e) => setFormData({ ...formData, kondisiFisik: e.target.value ? e.target.value as InspeksiQC['kondisiFisik'] : undefined })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                   >
+                    <option value="">Pilih hasil pemeriksaan</option>
                     <option value="Baik & Utuh">Baik & Utuh (Segel Rapat)</option>
                     <option value="Kemasan Rusak">Kemasan Rusak / Basah</option>
                     <option value="Label Tidak Jelas">Label / NIE Tidak Jelas</option>
@@ -769,10 +758,12 @@ export default function QCModule() {
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Kebersihan</label>
                   <select
-                    value={formData.kebersihan}
-                    onChange={(e) => setFormData({ ...formData, kebersihan: e.target.value as InspeksiQC['kebersihan'] })}
+                    required
+                    value={formData.kebersihan ?? ''}
+                    onChange={(e) => setFormData({ ...formData, kebersihan: e.target.value ? e.target.value as InspeksiQC['kebersihan'] : undefined })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                   >
+                    <option value="">Pilih hasil pemeriksaan</option>
                     <option value="Memenuhi Syarat">Memenuhi Syarat (Bebas Debu/Kotoran)</option>
                     <option value="Tercemar">Tercemar / Debu Berlebih</option>
                   </select>
@@ -784,6 +775,7 @@ export default function QCModule() {
                   <label className="block font-semibold text-slate-700 mb-1">Tanggal Kedaluwarsa (ED)</label>
                   <input
                     type="date"
+                    required
                     value={formData.tanggalKedaluwarsa}
                     onChange={(e) => setFormData({ ...formData, tanggalKedaluwarsa: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
@@ -792,14 +784,39 @@ export default function QCModule() {
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Keputusan Rilis QC</label>
                   <select
-                    value={formData.hasilPemeriksaan}
-                    onChange={(e) => setFormData({ ...formData, hasilPemeriksaan: e.target.value as InspeksiQC['hasilPemeriksaan'] })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold text-emerald-800"
+                    required
+                    value={formData.hasilPemeriksaan ?? ''}
+                    onChange={(e) => setFormData({ ...formData, hasilPemeriksaan: e.target.value ? e.target.value as InspeksiQC['hasilPemeriksaan'] : undefined })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
                   >
+                    <option value="">Pilih keputusan QC</option>
                     <option value="Lolos (Released)">Lolos (Released) - Siap Edar</option>
                     <option value="Karantina (Hold)">Karantina (Hold) - Butuh Uji Lanjut</option>
                     <option value="Tolak (Rejected)">Tolak (Rejected) - Musnah/Retur</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tanggal Inspeksi</label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.tanggalInspeksi ?? ''}
+                    onChange={(e) => setFormData({ ...formData, tanggalInspeksi: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Inspektur</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.inspektur ?? ''}
+                    onChange={(e) => setFormData({ ...formData, inspektur: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
                 </div>
               </div>
 
@@ -814,6 +831,7 @@ export default function QCModule() {
                 />
               </div>
 
+              {formError && <p role="alert" className="text-rose-700">{formError}</p>}
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 <button
                   type="button"
