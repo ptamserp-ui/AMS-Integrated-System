@@ -7,5 +7,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/domain/**/*.test.ts'],
     globals: false,
+    // Batasi kontensi startup PostgreSQL/WASM dan server HTTP pada runner bersama.
+    maxWorkers: 4,
   },
 });

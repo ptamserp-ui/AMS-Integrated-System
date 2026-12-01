@@ -2,11 +2,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ServerDataSyncStore } from '../../server/dataSyncStore';
 import { checkPostgresSnapshot } from '../../scripts/check-postgres-snapshot';
 import { assertRuntimeSyncSnapshot } from '../../server/postgres/syncSnapshot';
+
+const execFileAsync = promisify(execFile);
 
 describe('pemeriksaan snapshot PostgreSQL baca-saja', () => {
   const dirs: string[] = [];
@@ -83,13 +86,13 @@ describe('pemeriksaan snapshot PostgreSQL baca-saja', () => {
   it('melaporkan snapshot kosong tanpa menciptakan data sumber', async () => {
     const dir = makeDir();
     const file = join(dir, 'app-state.json');
-    writeFileSync(file, '{"version":1,"revision":0,"entries":{},"keyVersions":{}}');
-    expect(await checkPostgresSnapshot(file)).toEqual({ revision: 0, activeEntries: 0, tombstones: 0 });
+    const source = '{"version":1,"revision":0,"entries":{},"keyVersions":{}}';
+    writeFileSync(file, source);
     const script = fileURLToPath(new URL('../../scripts/check-postgres-snapshot.ts', import.meta.url));
-    const result = spawnSync(process.execPath, ['--import', 'tsx', script, file], { encoding: 'utf8', timeout: 60000 });
-    expect(result.status).toBe(0);
+    const result = await execFileAsync(process.execPath, ['--import', 'tsx', script, file], { encoding: 'utf8', timeout: 15000 });
     expect(result.stdout).toContain('SNAPSHOT_SHADOW_CHECK_OK: revision=0, entries=0, tombstones=0');
-  });
+    expect(readFileSync(file, 'utf8')).toBe(source);
+  }, 20000);
 
   it('menolak snapshot tidak kompatibel tanpa membocorkan isi pada output CLI', () => {
     const dir = makeDir();

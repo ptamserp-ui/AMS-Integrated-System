@@ -55,7 +55,7 @@ cek(`A4 batch AVAILABLE LOT-2024-SP12 terpakai 5 unit`, hasilKirim.batch.every((
 
 const sp12 = stok('STK-002');
 cek(`A5 kartu stok LOT-2024-SP12 turun 46 → 41 (kini ${sp12?.jumlahStok})`, sp12?.jumlahStok === 41);
-cek(`A6 kuota pesanan dilepas 11 → 6 (kini ${sp12?.qtyDipesan})`, sp12?.qtyDipesan === 6);
+cek(`A6 pengiriman stok bebas mempertahankan 11 unit reservasi lain (kini ${sp12?.qtyDipesan})`, sp12?.qtyDipesan === 11);
 [
   ['STK-006', 8],
   ['STK-007', 2],

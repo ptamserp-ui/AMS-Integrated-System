@@ -81,7 +81,9 @@ Menu ERP mencakup modul dan ruang kerja berikut:
 - **PostgreSQL:** tersedia adapter runtime opt-in `AMS_SYNC_STORE=postgres` untuk koleksi sinkronisasi, dengan snapshot dan jurnal atomik; default tetap `file`. Skema *shadow* terpisah dari runtime. Adapter belum diaktifkan atau diisi data aktual pada VPS; **PostgreSQL belum menjadi database utama seluruh AMS**. RBAC, identitas, portal, metadata media, audit, login Google non-Firebase, backup/restore lengkap, rekonsiliasi dan cutover masih terbuka. Lihat [batas dan persiapan runtime](docs/panduan-deploy-vps.md#runtime-sync-postgresql-opt-in).
 - **Build & pengujian:** Vite, esbuild, TypeScript dan Vitest; Node.js **22 atau lebih baru** sesuai `package.json`.
 
-Linux staging terakhir yang diverifikasi menjalankan rilis `32aee94` dengan Firebase terhubung saat pemeriksaan. Push kode atau perubahan dokumen tidak otomatis berarti deployment; lihat [evaluasi staging](docs/evaluasi-staging.md) untuk bukti dan batasnya.
+Deployment Linux staging `7acfb5a` dilaporkan berhasil pada 1 Desember 2026; pemeriksaan health publik menunjukkan sync masih memakai file dan Firebase terhubung. CI otomatis rilis tersebut gagal meskipun build deploy berhasil. Push kode, health aktif atau deployment tidak otomatis berarti seluruh modul lulus; lihat [evaluasi staging](docs/evaluasi-staging.md) untuk bukti dan batasnya.
+
+Perbaikan quality gate telah diverifikasi lokal pada Windows: `npm run verifikasi` lulus dengan 49 file / 593 tes, seluruh penjaga gudang serta build client/server. Publikasi perbaikan dan CI GitHub Node 24 belum dibuktikan; ini bukan hasil deployment atau migrasi PostgreSQL penuh.
 
 ---
 

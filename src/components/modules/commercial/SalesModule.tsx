@@ -85,8 +85,8 @@ export default function SalesModule({
           Distribusi alkes ke Rumah Sakit Pemerintah (LKPP), RS Swasta, dan Klinik dengan verifikasi etika promosi alkes oleh PJT (bebas dari klaim medis palsu) dan alokasi stok sistem FEFO sadar-kunci.
         </p>
         <p className="text-xs text-slate-500 mt-2 max-w-3xl leading-relaxed">
-          Cetak biru divisi komersial: Analitik BI, CRM &amp; Prospek, Customer Database, Tender &amp; Kontrak, Otomasi Sales Force,
-          Manajemen Order, Penyusun e-Brochure PDF, Kampanye &amp; Rebate, dan Newsletter &amp; Mailing List. Penerbitan Quotation resmi kini terintegrasi pada menu{' '}
+          Cetak biru divisi komersial: 11 kelompok kerja — Analitik BI, CRM &amp; Prospek, Customer Database, Tender &amp; Kontrak, Otomasi Sales Force,
+          Manajemen Order, Portal Customer, Penyusun e-Brochure PDF, Kampanye &amp; Rebate, Promosi FOC &amp; Sales Kit, dan Newsletter &amp; Mailing List. Penerbitan Quotation resmi kini terintegrasi pada menu{' '}
           <strong className="text-slate-700">Internal Document</strong> bersama seluruh formulir terkendali CDAKB.
         </p>
       </div>

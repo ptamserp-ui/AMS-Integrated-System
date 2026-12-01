@@ -1,17 +1,20 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DaftarKodeAkunTab from '../../src/components/modules/supporting/finance/DaftarKodeAkunTab';
-import { INITIAL_REFERENSI_KODE_AKUN } from '../../src/data/referensiKodeAkun';
+import { DOKUMEN_REFERENSI_AKUN, INITIAL_REFERENSI_KODE_AKUN } from '../../src/data/referensiKodeAkun';
 import { AMSDatabaseManager } from '../../src/services/pocketbase';
 import { ServerDataSyncStore, canReadSyncKey, canWriteSyncKey, SyncVersionConflictError } from '../../server/dataSyncStore';
 import type { RoleDefinition } from '../../src/types';
 
 const key = 'keuangan_referensi_akun';
 const storageKey = `ams_alkes_${key}`;
+const execFileAsync = promisify(execFile);
 class MemoryStorage implements Storage {
   private data = new Map<string, string>();
   fail = false;
@@ -35,6 +38,16 @@ describe('Daftar Kode Akun referensi', () => {
     manager = new AMSDatabaseManager();
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('membaca dokumen sumber yang sama pada penjaga Node dan aplikasi Vite', async () => {
+    const loader = new URL('../../scripts/markdown-raw-loader.mjs', import.meta.url).href;
+    const sourceUrl = new URL('../../docs/daftar-kode-akun.md?raw', import.meta.url);
+    const { stdout } = await execFileAsync(process.execPath, [
+      '--import', loader, '--input-type=module', '--eval',
+      `import dokumen from ${JSON.stringify(sourceUrl.href)}; process.stdout.write(dokumen);`
+    ], { encoding: 'utf8', timeout: 10000 });
+    expect(stdout).toBe(DOKUMEN_REFERENSI_AKUN);
+  }, 15000);
 
   it('memuat 180 akun sumber, pedoman lengkap dan mode baca tanpa tombol tambah/edit', () => {
     expect(INITIAL_REFERENSI_KODE_AKUN).toHaveLength(180);
