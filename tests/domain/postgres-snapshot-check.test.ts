@@ -2,14 +2,23 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFile, spawnSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execFile, type ExecFileException } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ServerDataSyncStore } from '../../server/dataSyncStore';
 import { checkPostgresSnapshot } from '../../scripts/check-postgres-snapshot';
 import { assertRuntimeSyncSnapshot } from '../../server/postgres/syncSnapshot';
 
-const execFileAsync = promisify(execFile);
+// Startup PostgreSQL/WASM pada VPS bersama bukan operasi unit dengan SLA 5 detik.
+const integrationTimeout = 40000;
+const cliTimeout = 30000;
+function runSnapshotCli(file: string) {
+  const script = fileURLToPath(new URL('../../scripts/check-postgres-snapshot.ts', import.meta.url));
+  return new Promise<{ error: ExecFileException | null; stdout: string; stderr: string }>((resolve) => {
+    execFile(process.execPath, ['--import', 'tsx', script, file],
+      { encoding: 'utf8', timeout: cliTimeout },
+      (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+  });
+}
 
 describe('pemeriksaan snapshot PostgreSQL baca-saja', () => {
   const dirs: string[] = [];
@@ -70,7 +79,7 @@ describe('pemeriksaan snapshot PostgreSQL baca-saja', () => {
     const original = readFileSync(file);
     expect(await checkPostgresSnapshot(file)).toEqual({ revision: 3, activeEntries: 1, tombstones: 1 });
     expect(readFileSync(file)).toEqual(original);
-  });
+  }, integrationTimeout);
 
   it('menolak sumber yang memiliki file sementara tanpa mengubah sumber', async () => {
     const dir = makeDir();
@@ -88,13 +97,13 @@ describe('pemeriksaan snapshot PostgreSQL baca-saja', () => {
     const file = join(dir, 'app-state.json');
     const source = '{"version":1,"revision":0,"entries":{},"keyVersions":{}}';
     writeFileSync(file, source);
-    const script = fileURLToPath(new URL('../../scripts/check-postgres-snapshot.ts', import.meta.url));
-    const result = await execFileAsync(process.execPath, ['--import', 'tsx', script, file], { encoding: 'utf8', timeout: 15000 });
+    const result = await runSnapshotCli(file);
+    expect(result.error).toBeNull();
     expect(result.stdout).toContain('SNAPSHOT_SHADOW_CHECK_OK: revision=0, entries=0, tombstones=0');
     expect(readFileSync(file, 'utf8')).toBe(source);
-  }, 20000);
+  }, integrationTimeout);
 
-  it('menolak snapshot tidak kompatibel tanpa membocorkan isi pada output CLI', () => {
+  it('menolak snapshot tidak kompatibel tanpa membocorkan isi pada output CLI', async () => {
     const dir = makeDir();
     const file = join(dir, 'app-state.json');
     const source = JSON.stringify({
@@ -103,12 +112,11 @@ describe('pemeriksaan snapshot PostgreSQL baca-saja', () => {
       keyVersions: { a: 1 }
     });
     writeFileSync(file, source);
-    const script = fileURLToPath(new URL('../../scripts/check-postgres-snapshot.ts', import.meta.url));
-    const result = spawnSync(process.execPath, ['--import', 'tsx', script, file], { encoding: 'utf8', timeout: 60000 });
-    expect(result.status).toBe(1);
+    const result = await runSnapshotCli(file);
+    expect(result.error).toMatchObject({ code: 1, killed: false, signal: null });
     expect(result.stderr).toContain('SNAPSHOT_SHADOW_CHECK_GAGAL');
     expect(result.stderr).not.toContain('sensitive-fixture');
     expect(result.stdout).not.toContain('sensitive-fixture');
     expect(readFileSync(file, 'utf8')).toBe(source);
-  });
+  }, integrationTimeout);
 });
