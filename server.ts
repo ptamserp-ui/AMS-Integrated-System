@@ -49,6 +49,7 @@ import type { RoleDefinition } from './src/types/index';
 import { loadDeploymentEnv, resolveDeploymentEnvironment } from './server/envLoader';
 import { PostgresDataSyncStore } from './server/postgres/dataSyncStore';
 import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
+import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
 import { createCustomerRouter } from './server/customerRoutes';
 import { createCustomerErpRouter, type B2BCustomerReference } from './server/customerErpRoutes';
@@ -342,6 +343,7 @@ async function startServer() {
   });
   app.use(attachAuth);
   const httpServer = http.createServer(app);
+  const trafficMonitor = await createTrafficMonitor(DATA_DIR, httpServer);
   // Dev server di AI Studio harus berjalan di port 3000 (PORT=8080 digunakan nginx internal)
   const PORT = process.env.PORT && process.env.PORT !== '8080' ? Number(process.env.PORT) : 3000;
 
@@ -1427,6 +1429,26 @@ async function startServer() {
 
   app.get('/api/rbac/audit', requirePermission('audit-trail', 'view'), (_req, res) => {
     res.json({ logs: rbacStore.getAuditLogs(200) });
+  });
+
+  app.get('/api/rbac/traffic', requirePermission('audit-trail', 'view'), (req, res) => {
+    if (!trafficMonitor) {
+      return res.status(503).json({ error: 'TRAFFIC_UNAVAILABLE', pesan: 'Monitoring traffic tidak tersedia; periksa log server.' });
+    }
+    const now = Date.now();
+    const live = req.query.live === '1';
+    const from = live ? now - 60 * 60_000 : typeof req.query.from === 'string' && /^\d+$/.test(req.query.from) ? Number(req.query.from) : NaN;
+    const to = live ? now : typeof req.query.to === 'string' && /^\d+$/.test(req.query.to) ? Number(req.query.to) : NaN;
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ points: trafficMonitor.query(from, to, now), intervalMs: 60_000, from, to });
+    } catch (error) {
+      if (error instanceof RangeError) {
+        return res.status(400).json({ error: 'INVALID_RANGE', pesan: error.message });
+      }
+      console.error('[Traffic] Gagal membaca monitoring:', error);
+      return res.status(503).json({ error: 'TRAFFIC_UNAVAILABLE', pesan: 'Monitoring traffic tidak tersedia; periksa log server.' });
+    }
   });
 
   app.get('/api/rbac/audit/archive/:month', requirePermission('audit-trail', 'export'), (req, res) => {

@@ -44,6 +44,21 @@ describe('website publik: penerbitan dan RFQ melalui server terisolasi', () => {
     expect((await request('/api/system/deployment-guides')).status).toBe(401);
   });
 
+  it('membatasi monitoring traffic pada pengguna berizin dan rentang valid', async () => {
+    const now = Date.now();
+    const endpoint = `/api/rbac/traffic?from=${now - 60_000}&to=${now}`;
+    expect((await request(endpoint)).status).toBe(401);
+    expect((await request(endpoint, 'GET', payrollToken)).status).toBe(403);
+    expect((await request('/api/rbac/traffic?from=invalid&to=1', 'GET', developerToken)).status).toBe(400);
+    const result = await request<{ points: unknown[]; intervalMs: number }>(endpoint, 'GET', developerToken);
+    expect(result.status).toBe(200);
+    expect(result.body.intervalMs).toBe(60_000);
+    expect(Array.isArray(result.body.points)).toBe(true);
+    const live = await request<{ from: number; to: number }>('/api/rbac/traffic?live=1', 'GET', developerToken);
+    expect(live.status).toBe(200);
+    expect(live.body.to - live.body.from).toBe(60 * 60_000);
+  });
+
   async function request<T>(endpoint: string, method = 'GET', token = '', body?: unknown, headers: Record<string, string> = {}) {
     let requestBody = body;
     const requestHeaders = { ...headers };

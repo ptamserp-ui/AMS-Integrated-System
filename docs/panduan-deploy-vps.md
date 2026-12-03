@@ -28,6 +28,13 @@ Angka ini adalah baseline operasional, bukan hasil load test. Sediakan backup te
 - Jangan mengarahkan domain produksi ke VPS baru sebelum staging, pemulihan data, login, sinkronisasi, DNS, dan TLS diverifikasi. Jangan jalankan dua VPS aktif dengan state lokal masing-masing tanpa rencana cutover.
 - Konfigurasi `VITE_FIREBASE_*` diperlukan saat build. Kredensial Firebase Admin serta `SESSION_SECRET` dan `INITIAL_SETUP_TOKEN` hanya disimpan di server, tidak di Git, chat, atau log.
 
+### Monitoring traffic server
+
+- Grafik di IT → Jejak Audit Trail Digital memerlukan izin `audit-trail:view`. Server mencatat byte yang dibaca dan ditulis pada socket yang diterima server AMS, termasuk header HTTP, kompresi dan framing WebSocket, bukan payload bisnis atau bukti penerimaan klien. Koneksi keluar dari server ke Firebase atau layanan lain, browser yang terhubung langsung ke Firebase, dan antrean offline tidak tercakup.
+- Agregat per menit disimpan pada `AMS_DATA_DIR/traffic-monitor.sqlite` menggunakan SQLite bawaan Node; VPS harus menyediakan `node:sqlite` (target Node 24). Sampel dilakukan setiap 5 detik, retensi 90 hari beresolusi menit, dan grafik live diperbarui setiap 5 detik. Interval tidak lengkap atau hilang ditampilkan sebagai celah; data sebelum pemantauan dimulai tidak tersedia, dan beberapa detik terakhir dapat hilang jika proses berhenti mendadak.
+- Direktori data harus dapat ditulis oleh user service dan memiliki ruang disk yang cukup. Jika SQLite tidak tersedia atau penyimpanan gagal, server mencatat error `[Traffic]` dan endpoint monitoring menjawab 503; jangan menghapus file untuk menyembunyikan kegagalan. Health umum yang aktif tidak membuktikan monitoring tersedia.
+- Database memakai WAL: backup hidup harus memakai mekanisme backup SQLite yang konsisten, bukan menyalin file database utama sendirian. Sertakan hasilnya dalam backup terenkripsi dan uji restore; monitoring bukan pengganti backup data aplikasi.
+
 ### Runtime sync PostgreSQL opt-in
 
 Implementasi `AMS_SYNC_STORE=postgres` menyimpan **koleksi sinkronisasi saja** di `ams_runtime.sync_state` dan jurnal snapshot lengkap di `ams_runtime.sync_journal`. Ini berbeda dari skema eksperimen `ams_sync_shadow`, bukan cutover seluruh AMS, dan belum diverifikasi melalui runtime PostgreSQL VPS. Default `AMS_SYNC_STORE=file` tidak berubah.

@@ -42,6 +42,7 @@ import { useDbTick } from '../../../hooks/useDbSync';
 import { verifikasiRantaiHash } from '../../../utils/gudang';
 import type { KategoriPenyimpananData } from '../../../utils/dataOrigin';
 const RbacManagementTab = lazy(() => import('./it/RbacManagementTab'));
+const TrafficMonitor = lazy(() => import('./it/TrafficMonitor'));
 
 interface DbConfigResponse {
   activeDriver: 'firebase' | 'pocketbase';
@@ -111,6 +112,7 @@ export default function ITModule({
 }: ITModuleProps) {
   const sesiAktif = sesi ?? bacaSesi();
   const bolehRbac = Boolean(sesiAktif && punyaIzin(sesiAktif, 'rbac-admin', 'view'));
+  const bolehAudit = Boolean(sesiAktif && punyaIzin(sesiAktif, 'audit-trail', 'view'));
   const [activeTabLokal, setActiveTabLokal] = useState<ITSubTabId>(activeTabProp || 'traceability');
   const activeTab = activeTabProp ?? activeTabLokal;
   const setActiveTab = (tab: ITSubTabId) => {
@@ -1046,6 +1048,11 @@ export default function ITModule({
       {/* Tab 2: Audit Trail */}
       {activeTab === 'audit' && (
         <div className="space-y-4">
+          {bolehAudit && (
+            <Suspense fallback={<div className="text-sm text-slate-500">Memuat monitoring traffic...</div>}>
+              <TrafficMonitor />
+            </Suspense>
+          )}
           
           {/* ISO 13485 & ALCOA+ Compliance Banner */}
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-950 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
