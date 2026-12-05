@@ -166,7 +166,7 @@ export default function RantaiDinginTab({ dariAcuan, onPerubahanData }: Props) {
       [{ kolom: 'status', nilaiLama: '-', nilaiBaru: 'Terbuka' }]
     );
     setModalCapa(false);
-    setPesan({ tipe: 'sukses', teks: `Formulir ${nomor} berhasil dibuka dan ditautkan ke kesiapan audit CDB.` });
+    setPesan({ tipe: 'sukses', teks: `Formulir ${nomor} berhasil dibuka untuk tindak lanjut ketidaksesuaian suhu.` });
     segarkan();
   };
 
@@ -461,7 +461,7 @@ export default function RantaiDinginTab({ dariAcuan, onPerubahanData }: Props) {
       {modalCapa && (
         <Modal
           judul="Terbitkan Formulir CAPA Ketidaksesuaian Suhu"
-          keterangan="CAPA suhu menghubungkan investigasi rantai dingin dengan modul QA & senarai periksa kesiapan audit CDB."
+          keterangan="CAPA suhu mencatat investigasi, tindakan korektif dan preventif, serta verifikasi PJT atas ketidaksesuaian suhu."
           onClose={() => setModalCapa(false)}
         >
           <form onSubmit={terbitkanCapaSuhu} className="space-y-3 text-xs">

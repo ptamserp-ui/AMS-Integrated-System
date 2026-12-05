@@ -18,8 +18,14 @@ export type GudangTabId =
   | 'pemerintah'
   | 'master-data';
 
+export type GudangTabAktifId = Exclude<GudangTabId, 'dasbor'>;
+
+export function normalisasiTabGudang(tab?: GudangTabId): GudangTabAktifId {
+  return !tab || tab === 'dasbor' ? 'struktur' : tab;
+}
+
 export const TAB_NOMOR_KE_ID: Record<number, GudangTabId> = {
-  1: 'dasbor',
+  1: 'struktur',
   2: 'struktur',
   3: 'stok',
   4: 'rantai-dingin',

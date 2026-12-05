@@ -69,8 +69,8 @@ graph TD
    - Rilis hasil inspeksi (*Released*) atau penolakan (*Quarantine*).
 
 ### C. Operations & Technical (WMS, Service, Production, Procurement)
-6. **WMS & Logistik CDAKB (`gudang-logistik`) — 12 Tab Spesifik:**
-   - *Tab 1: Dasbor Audit & KPI*
+6. **WMS & Logistik CDAKB (`gudang-logistik`) — 12 Tab Aktif (nomor historis dipertahankan):**
+   - *Tab 1: Dasbor Audit & KPI — diarsipkan, tidak dimuat aplikasi; tujuan lama diarahkan ke Struktur Gudang & Bin.*
    - *Tab 2: Struktur Gudang & Bin*
    - *Tab 3: Stok FEFO & Dual-Track*
    - *Tab 4: Rantai Dingin (Cold Chain Monitoring 2°C–8°C)*
@@ -82,6 +82,7 @@ graph TD
    - *Tab 10: Scanner RFID / Barcode*
    - *Tab 11: Karantina & Recall Management*
    - *Tab 12: Gerbang Pemerintah (Sinkronisasi LKPP & SATUSEHAT)*
+   - *Tab 13: Master Data ERP*
 7. **Layanan Teknis & Kalibrasi (`teknisi-service`):**
    - Manajemen garansi instalasi alat elektromedik (Track B).
    - Penjadwalan kalibrasi berkala dan riwayat perbaikan teknisi.
@@ -177,7 +178,7 @@ Inventaris berikut merujuk kode repository, bukan jaminan semua fitur telah diuj
 | 3 | **Regulatory Affairs / PJT** (`ra-pjt`) — arsip | Layar modul tidak aktif | Data izin edar dan sertifikat bersama masih digunakan berdasarkan izin | Validasi dan referensi NIE pada modul aktif; tidak menyiratkan layar RA aktif |
 | 4 | **Quality Assurance / CAPA** (`qa-mutu`) — arsip | Layar modul tidak aktif | Data mutu bersama dipertahankan untuk akses yang berwenang | Tidak menyiratkan workflow QA aktif dari menu |
 | 5 | **Quality Control / Inspeksi** (`qc-inspeksi`) | React, form inspeksi dan laporan audit | Manajer data klien dan koleksi sync Express | Validasi isian dan keputusan inspeksi; penyimpanan dan audit inspeksi masih berbasis klien |
-| 6 | **Gudang & Logistik** (`gudang-logistik`) | React, 13 tab lazy, form, tabel dan UI scan/RFID | Koleksi sync Express, cache/antrean klien; PO dari API server | FEFO sadar kunci, bin/put-away, ROP dan hash pergerakan; payload LKPP/SATUSEHAT masih pratinjau. Pencocokan inbound belum transaksi server atomik |
+| 6 | **Gudang & Logistik** (`gudang-logistik`) | React, 12 tab lazy aktif, form, tabel dan UI scan/RFID; Dasbor & Kesiapan Audit diarsipkan | Koleksi sync Express, cache/antrean klien; PO dari API server | FEFO sadar kunci, bin/put-away, ROP dan hash pergerakan; payload LKPP/SATUSEHAT masih pratinjau. Pencocokan inbound belum transaksi server atomik |
 | 7 | **Layanan Teknis** (`teknisi-service`) | React, tabel dan form layanan | Manajer data klien dan koleksi `layanan_teknis` | Pencatatan layanan, garansi dan jadwal kalibrasi |
 | 8 | **Manufaktur** (`produksi-cpakb`) | React, form dan tabel produksi | Manajer data klien dan koleksi `bets_produksi` | Pencatatan BMR dan perhitungan produksi; belum menyiratkan transaksi produksi otoritatif |
 | 9 | **Purchasing** (`purchasing-procurement`) | React, form pemasok dan pengajuan PO bersama | Koleksi `pemasok`; endpoint Express khusus `/api/purchase-orders` dan perubahan status | Validasi pemasok, idempotensi pengajuan, versi koleksi dan status berizin; pengajuan juga dari Sales dan Gudang |

@@ -213,7 +213,7 @@ export default function DasborAuditTab({ dariAcuan, refreshTrigger = 0, onPilihT
                     </div>
                     <button
                       type="button"
-                      onClick={() => onPilihTab(TAB_NOMOR_KE_ID[item.tab] ?? 'dasbor')}
+                      onClick={() => onPilihTab(TAB_NOMOR_KE_ID[item.tab] ?? 'struktur')}
                       className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
                     >
                       Buka Tab {item.tab}
@@ -301,7 +301,7 @@ export default function DasborAuditTab({ dariAcuan, refreshTrigger = 0, onPilihT
                   <td className="py-3 px-4 text-right">
                     <button
                       type="button"
-                      onClick={() => onPilihTab(TAB_NOMOR_KE_ID[item.tab] ?? 'dasbor')}
+                      onClick={() => onPilihTab(TAB_NOMOR_KE_ID[item.tab] ?? 'struktur')}
                       className="text-xs font-semibold text-amber-800 hover:text-amber-950 hover:underline cursor-pointer whitespace-nowrap"
                     >
                       Ke Tab {item.tab}

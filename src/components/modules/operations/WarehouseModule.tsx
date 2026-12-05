@@ -5,7 +5,6 @@ import {
   Boxes,
   Bug,
   Calendar,
-  ClipboardCheck,
   ClipboardList,
   Database,
   Globe,
@@ -19,7 +18,6 @@ import {
 } from 'lucide-react';
 import { ModuleId, UserRole } from '../../../types';
 
-const DasborAuditTab = lazy(() => import('./gudang/DasborAuditTab'));
 const StrukturGudangTab = lazy(() => import('./gudang/StrukturGudangTab'));
 const StokFefoTab = lazy(() => import('./gudang/StokFefoTab'));
 const RantaiDinginTab = lazy(() => import('./gudang/RantaiDinginTab'));
@@ -36,9 +34,11 @@ import { chipFilter } from '../../ui';
 import { punyaIzin, type SesiLogin } from '../../../utils/autentikasi';
 import {
   GudangTabId,
+  GudangTabAktifId,
   TANGGAL_ACUAN_BENIH,
   buatTanggalAcuan,
-  identitasPeranGudang
+  identitasPeranGudang,
+  normalisasiTabGudang
 } from './gudang/ui';
 
 interface WarehouseModuleProps {
@@ -50,12 +50,11 @@ interface WarehouseModuleProps {
 }
 
 const DAFTAR_TAB: {
-  id: GudangTabId;
+  id: GudangTabAktifId;
   nomor: number;
   label: string;
   ikon: typeof Boxes;
 }[] = [
-  { id: 'dasbor', nomor: 1, label: 'Dasbor & Kesiapan Audit', ikon: ClipboardCheck },
   { id: 'struktur', nomor: 2, label: 'Struktur Gudang & Bin', ikon: MapPin },
   { id: 'stok', nomor: 3, label: 'Stok & FEFO Dual-Track', ikon: Boxes },
   { id: 'rantai-dingin', nomor: 4, label: 'Rantai Dingin & Lingkungan', ikon: Thermometer },
@@ -77,12 +76,12 @@ export default function WarehouseModule({
   onOpenPrintModal,
   onNavigateModule
 }: WarehouseModuleProps) {
-  const [activeTab, setActiveTab] = useState<GudangTabId>(initialTab ?? 'dasbor');
+  const [activeTab, setActiveTab] = useState<GudangTabAktifId>(() => normalisasiTabGudang(initialTab));
   const [modeTanggal, setModeTanggal] = useState<'benih' | 'hari-ini'>('benih');
 
   useEffect(() => {
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(normalisasiTabGudang(initialTab));
     }
   }, [initialTab]);
 
@@ -101,7 +100,7 @@ export default function WarehouseModule({
     <div className="space-y-6">
       <DeveloperNotes
         items={[
-          'Skor kesiapan audit CDB, KPI, dan FEFO dihitung dari data benih 2024 di perangkat (localStorage) — bukan hasil audit CDAKB atau pengukuran gudang nyata.',
+          'FEFO menggunakan tanggal acuan yang dipilih — bukan hasil audit CDAKB atau pengukuran gudang nyata.',
           'Sensor suhu, handheld RFID, dan cetak label belum terhubung perangkat fisik; yang tersedia adalah log contoh + alur validasi.',
           'Rantai hash pergerakan diverifikasi di sisi lokal; tidak ada replikasi/immutable storage server untuk jejak ini.'
         ]}
@@ -124,7 +123,7 @@ export default function WarehouseModule({
             Menjamin tata kelola penyimpanan alkes berizin, penegakan alokasi FEFO sadar-kunci (First Expired First Out), integritas rantai dingin (cold chain 2–8°C), ketertelusuran batch &amp; nomor serial alat berat, hingga sinkronisasi e-Katalog LKPP dan HL7 FHIR SATUSEHAT.
           </p>
           <p className="text-xs text-slate-500 mt-2 max-w-3xl leading-relaxed">
-            Cetak biru divisi operasional: 13 kelompok kerja (Dasbor Audit CDB, Struktur Multi-Gudang &amp; Bin, Stok &amp; FEFO Dual-Track + Ketertelusuran, Rantai Dingin, Pengendalian Hama, Penerimaan Inbound, Pengiriman Outbound, Opname Blind Count &amp; Hash Log, Optimasi Min-Max/ROP, Scanner &amp; RFID, Karantina &amp; Recall, Kemenkes RI, serta Master Data ERP).
+            Cetak biru divisi operasional: 12 kelompok kerja (Struktur Multi-Gudang &amp; Bin, Stok &amp; FEFO Dual-Track + Ketertelusuran, Rantai Dingin, Pengendalian Hama, Penerimaan Inbound, Pengiriman Outbound, Opname Blind Count &amp; Hash Log, Optimasi Min-Max/ROP, Scanner &amp; RFID, Karantina &amp; Recall, Kemenkes RI, serta Master Data ERP).
           </p>
         </div>
 
@@ -156,7 +155,7 @@ export default function WarehouseModule({
         </div>
       </div>
 
-      {/* Strip 13 Tab (Pola SalesModule, aksen Amber khas Operations) */}
+      {/* Strip Tab (Pola SalesModule, aksen Amber khas Operations) */}
       <div className="flex items-center gap-1.5 border-b border-slate-200 text-xs overflow-x-auto">
         {DAFTAR_TAB.map((tab) => {
           const Ikon = tab.ikon;
@@ -191,14 +190,6 @@ export default function WarehouseModule({
           </div>
         }
       >
-        {activeTab === 'dasbor' && (
-          <DasborAuditTab
-            dariAcuan={dariAcuan}
-            onPilihTab={(tujuan) => setActiveTab(tujuan)}
-            onPerubahanData={picuSegarkan}
-          />
-        )}
-
         {activeTab === 'struktur' && (
           <StrukturGudangTab onPerubahanData={picuSegarkan} />
         )}

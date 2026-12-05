@@ -438,7 +438,7 @@ export default function OptimasiStokTab({
                   {konfigurasi.umurKunciEdHari} hari namun belum dikunci!
                 </div>
                 <p className="text-2xs text-amber-800 mt-0.5">
-                  Kunci sekarang agar senarai kesiapan audit CDB poin AGEING-ED berubah menjadi Lolos.
+                  Kunci sekarang agar batch mendekati kedaluwarsa tidak dialokasikan untuk pengiriman.
                 </p>
               </div>
             </div>
