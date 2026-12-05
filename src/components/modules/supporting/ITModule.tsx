@@ -934,7 +934,7 @@ export default function ITModule({
               <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60">
                 <span className="text-2xs font-semibold text-amber-800 block">Data Dummy Bawaan</span>
                 <span className="text-xl font-bold text-amber-950 font-mono">{ringkasanAsal.totalDummy}</span>
-                <span className="text-2xs text-amber-700 block mt-0.5">Akan dihapus saat purge</span>
+                <span className="text-2xs text-amber-700 block mt-0.5">Koleksi operasional yang diikutsertakan</span>
               </div>
               <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/60">
                 <span className="text-2xs font-semibold text-emerald-800 block">Data Baru Input Pengguna</span>
@@ -1476,13 +1476,13 @@ export default function ITModule({
               {modalPurge === 'purge' && (
                 <>
                   <p>
-                    Sistem akan menghapus <strong className="text-rose-700">{ringkasanAsal.totalDummy} rekaman dummy bawaan</strong> dari semua modul operasional sekaligus menyambung ulang rantai hash SHA-256 gudang dan jurnal keuangan.
+                    Sistem akan menghapus <strong className="text-rose-700">{ringkasanAsal.totalDummy} rekaman dummy bawaan</strong> dari koleksi operasional yang diikutsertakan dan menyambung ulang rantai hash gudang. Data Finance &amp; Accounting yang diarsipkan tidak diubah.
                   </p>
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
                     <div className="font-bold">Tetap Dipertahankan 100%:</div>
                     <ul className="list-disc pl-4 space-y-0.5 text-2xs">
                       <li><strong>{ringkasanAsal.totalUserBaru}</strong> data baru yang diinput pengguna</li>
-                      <li>Bagan Akun (CoA), periode buku terbuka, dan tetapan tarif pajak</li>
+                      <li>Seluruh data Finance &amp; Accounting yang diarsipkan</li>
                       <li>Seluruh akun RBAC server &amp; akun developer tersembunyi</li>
                       <li>Draf/terbitan Website, identitas Quotation, dan pengaturan e-Katalog PDF</li>
                     </ul>

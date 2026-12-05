@@ -43,7 +43,6 @@ const ProcurementModule = lazy(() => import('./components/modules/operations/Pro
 const SalesModule = lazy(() => import('./components/modules/commercial/SalesModule'));
 const PMSModule = lazy(() => import('./components/modules/commercial/PMSModule'));
 const HRDModule = lazy(() => import('./components/modules/supporting/HRDModule'));
-const FinanceModule = lazy(() => import('./components/modules/supporting/FinanceModule'));
 const ITModule = lazy(() => import('./components/modules/supporting/ITModule'));
 const DokumenInternalModule = lazy(() => import('./components/modules/supporting/DokumenInternalModule'));
 const WebsiteModule = lazy(() => import('./components/modules/website/WebsiteModule'));
@@ -510,7 +509,6 @@ function Dasbor({
                 onKonsumsiPelangganQuotation={() => setQuotationPelangganAwal(null)}
               />
             )}
-            {activeTab === 'finance-akuntansi' && <FinanceModule currentRole={currentRole} sesi={sesi} />}
             {activeTab === 'it-traceability' && (
               <ITModule
                 currentRole={currentRole}

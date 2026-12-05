@@ -145,7 +145,6 @@ import {
 import {
   KATALOG_KOLEKSI_DATA,
   PETA_KATALOG_KOLEKSI,
-  bangunUlangRantaiJurnal,
   bangunUlangRantaiPergerakan,
   buatManifestDefault,
   hitungRingkasanAsalKoleksi,
@@ -156,6 +155,7 @@ import {
   type RingkasanAsalKoleksi
 } from '../utils/dataOrigin';
 import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from '../utils/identitasSinkronisasi';
+import { isFinanceSyncKey } from '../utils/financeArchive';
 import { KUNCI_PENDING_MEDIA } from '../utils/websitePrimitives';
 import type { SesiLogin } from '../utils/autentikasi';
 
@@ -5348,6 +5348,7 @@ export class AMSDatabaseManager {
     let totalKonfigurasiUser = 0;
 
     for (const def of KATALOG_KOLEKSI_DATA) {
+      if (isFinanceSyncKey(def.key)) continue;
       if (def.kategori === 'operasional') {
         const items = this.bacaKoleksiMentahUntukProvenance(def.key);
         const manifestEfektif = def.key === 'audit_internal_iso' ? this.getManifestData() : manifest;
@@ -5452,7 +5453,7 @@ export class AMSDatabaseManager {
     this.isInternalProvenanceOp = true;
     try {
       for (const def of KATALOG_KOLEKSI_DATA) {
-        if (def.kategori !== 'operasional') continue;
+        if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
         const sebelum = this.bacaKoleksiMentahUntukProvenance(def.key);
         const manifestEfektif = def.key === 'audit_internal_iso' ? this.getManifestData() : manifestLama;
         const ringkas = hitungRingkasanAsalKoleksi(def.key, sebelum, manifestEfektif);
@@ -5461,11 +5462,7 @@ export class AMSDatabaseManager {
           pertahankanStrukturGudang
         });
 
-        if (def.key === 'gudang_pergerakan') {
-          sesudah = bangunUlangRantaiPergerakan(sesudah as JejakPergerakan[]);
-        } else if (def.key === 'keuangan_jurnal') {
-          sesudah = bangunUlangRantaiJurnal(sesudah as JurnalKeuangan[]);
-        }
+        if (def.key === 'gudang_pergerakan') sesudah = bangunUlangRantaiPergerakan(sesudah as JejakPergerakan[]);
 
         const berkurang = Math.max(0, sebelum.length - sesudah.length);
         terhapusDummy += berkurang > 0 ? berkurang : ringkas.dummy;
@@ -5485,22 +5482,6 @@ export class AMSDatabaseManager {
       }));
       batchUpdates['gudang_bin'] = binsSisa;
 
-      // Pastikan periode akuntansi bulan berjalan tersedia & terbuka agar transaksi user pasca-purge tetap bisa dijurnal
-      const periodeAktif = this.getPeriodeBuku();
-      const periodeBulanIni = new Date().toISOString().slice(0, 7);
-      if (!periodeAktif.some((p) => p.status === 'Terbuka')) {
-        const periodeBaru: PeriodeBuku = {
-          id: periodeBulanIni,
-          label: `Periode ${periodeBulanIni}`,
-          status: 'Terbuka',
-          ditutupPada: null,
-          ditutupOleh: '',
-          alasan: 'Dibuka otomatis pasca-purge data dummy'
-        };
-        const nextPeriode = [periodeBaru, ...periodeAktif];
-        batchUpdates['keuangan_periode'] = nextPeriode;
-      }
-
       // Tambahkan entri audit ALCOA+ resmi atas aksi purge ini
       const now = new Date();
       const waktuWIB = `${now.toISOString().split('T')[0]} ${now.toLocaleTimeString('id-ID')} WIB`;
@@ -5511,7 +5492,7 @@ export class AMSDatabaseManager {
         pengguna: pelaku,
         peran,
         modul: 'IT & Traceability',
-        aktivitas: `Pembersihan selektif (purge) ${terhapusDummy} data dummy; ${dipertahankanUser} data user & seluruh konfigurasi dipertahankan`,
+        aktivitas: `Pembersihan selektif (purge) ${terhapusDummy} data dummy; ${dipertahankanUser} data user & Finance arsip dipertahankan`,
         nomorReferensi: `PURGE-${now.toISOString().split('T')[0]}`,
         statusIntegritas: 'Tervalidasi Digital'
       };
@@ -5616,7 +5597,7 @@ export class AMSDatabaseManager {
       terhapusDummy,
       dipertahankanUser,
       revision: syncedRevision,
-      pesan: `Berhasil membersihkan ${terhapusDummy} data dummy. ${dipertahankanUser} rekaman pengguna, CoA, pajak, RBAC, dan pengaturan situs tetap utuh.`
+      pesan: `Berhasil membersihkan ${terhapusDummy} data dummy. ${dipertahankanUser} rekaman pengguna, Finance & Accounting yang diarsipkan, RBAC, dan pengaturan situs tetap utuh.`
     };
   }
 
@@ -5633,7 +5614,9 @@ export class AMSDatabaseManager {
       };
     }
     const snapshotKeys = [...new Set([
-      ...KATALOG_KOLEKSI_DATA.filter((def) => def.kategori === 'operasional').map((def) => def.key),
+      ...KATALOG_KOLEKSI_DATA
+        .filter((def) => def.kategori === 'operasional' && !isFinanceSyncKey(def.key))
+        .map((def) => def.key),
       KUNCI_MANIFEST_DATA,
       'audit_trail'
     ])];
@@ -5645,7 +5628,7 @@ export class AMSDatabaseManager {
     try {
       if (typeof localStorage !== 'undefined') {
         for (const def of KATALOG_KOLEKSI_DATA) {
-          if (def.kategori !== 'operasional') continue;
+          if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
           localStorage.removeItem(STORAGE_PREFIX + def.key);
           keysReset.push(def.key);
         }
@@ -5657,7 +5640,7 @@ export class AMSDatabaseManager {
         [KUNCI_MANIFEST_DATA]: manifestBaru
       };
       for (const def of KATALOG_KOLEKSI_DATA) {
-        if (def.kategori !== 'operasional') continue;
+        if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
         batchUpdates[def.key] = this.bacaKoleksiMentahUntukProvenance(def.key);
       }
 
@@ -5698,7 +5681,7 @@ export class AMSDatabaseManager {
                 Object.keys(batchUpdates).map((key) => [key, this.serverVersions[key] ?? 0])
               ),
               mode: 'restore',
-              ringkasan: 'Pemulihan seluruh koleksi data simulasi/dummy standar.',
+              ringkasan: 'Pemulihan koleksi operasional yang diikutsertakan; data Finance & Accounting yang diarsipkan tidak diubah.',
               clientId: this.clientTabId
             })
           });
@@ -5747,7 +5730,7 @@ export class AMSDatabaseManager {
       return {
         ok: true,
         revision: syncedRevision,
-        pesan: 'Seluruh data simulasi standar telah dipulihkan; pengaturan situs, quotation, e-Katalog, CoA, pajak, dan RBAC tetap terjaga.'
+        pesan: 'Data simulasi standar telah dipulihkan; data Finance & Accounting yang diarsipkan, pengaturan situs, quotation, e-Katalog, dan RBAC tetap terjaga.'
       };
     } catch (error) {
       this.restoreLocalSyncSnapshot(localSnapshot);

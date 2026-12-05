@@ -6,7 +6,6 @@ import { ALL_TABS, DIVISION_LABELS, type NavId } from './Navbar';
 const DIVISION_DESCRIPTIONS: Record<DivisionId, string> = {
   commercial: 'Penjualan, pengadaan, perizinan, dan kepatuhan produk.',
   operations: 'Gudang, inspeksi mutu, produksi, serta layanan purnajual.',
-  finance: 'Akuntansi, pengelolaan keuangan, dan perpajakan.',
   support: 'Sumber daya manusia, fasilitas umum, dan teknologi informasi.'
 };
 

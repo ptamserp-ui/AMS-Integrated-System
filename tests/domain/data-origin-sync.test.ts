@@ -26,10 +26,14 @@ import {
   tentukanAsalRekaman
 } from '../../src/utils/dataOrigin';
 import { tambahJejakPergerakan, verifikasiRantaiHash } from '../../src/utils/gudang';
+import { bolehAksesModul as bolehAksesModulUi, SEMUA_ID_MODUL } from '../../src/utils/hakAkses';
+import { bolehAksesModul as bolehAksesModulSesi } from '../../src/utils/autentikasi';
+import { ALL_TABS, DIVISION_ORDER } from '../../src/components/layout/Navbar';
 import {
   PUBLIC_SYNC_KEYS,
   ServerDataSyncStore,
   SyncVersionConflictError,
+  canReadSyncKey,
   canDeleteSyncKey,
   canWriteSyncKey,
   isLegacyRbacSyncKey,
@@ -480,6 +484,14 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     );
     expect(tambahRes.jurnal).not.toBeNull();
     const idJurnalUser = tambahRes.jurnal!.id;
+    const financeArchiveSebelumPurge = {
+      transaksi: db.getTransaksi(),
+      jurnal: db.getJurnalKeuangan(),
+      valuasi: db.getValuasiBatch(),
+      ringkasanKeys: db.getRingkasanAsalData().koleksi.map((item) => item.key)
+    };
+    expect(financeArchiveSebelumPurge.ringkasanKeys).not.toContain('transaksi');
+    expect(financeArchiveSebelumPurge.ringkasanKeys).not.toContain('keuangan_jurnal');
 
     // 5. Simpan konfigurasi user (katalog & situs web)
     db.saveCatalogSettings({ judulKatalog: 'Katalog Resmi User 2026' });
@@ -532,7 +544,7 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     const binPascaPurge = db.getLokasiBin().find((b) => b.id === targetBin.id);
     expect(binPascaPurge?.terpakai).toBe(12);
 
-    // Rantai hash pergerakan & jurnal tetap utuh dari genesis
+    // Rantai hash pergerakan dibangun ulang; data dan jurnal arsip tetap tidak berubah.
     const verifMov = verifikasiRantaiHash(db.getJejakPergerakan());
     expect(verifMov.utuh).toBe(true);
     expect(verifMov.mulaiDariGenesis).toBe(true);
@@ -541,7 +553,10 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     const verifJrn = verifikasiRantaiJurnal(db.getJurnalKeuangan());
     expect(verifJrn.valid).toBe(true);
     expect(verifJrn.sejakGenesis).toBe(true);
-    expect(db.getJurnalKeuangan().map((j) => j.id)).toEqual([idJurnalUser]);
+    expect(db.getJurnalKeuangan()).toEqual(financeArchiveSebelumPurge.jurnal);
+    expect(db.getTransaksi()).toEqual(financeArchiveSebelumPurge.transaksi);
+    expect(db.getValuasiBatch()).toEqual(financeArchiveSebelumPurge.valuasi);
+    expect(db.getJurnalKeuangan().some((j) => j.id === idJurnalUser)).toBe(true);
 
     // Master sistem & konfigurasi user tetap utuh 100%
     expect(db.getCoA().length).toBe(INITIAL_COA.length);
@@ -559,6 +574,9 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     expect(hasilRestore.ok).toBe(true);
     expect(db.getManifestData().dummyDihapus).toBe(false);
     expect(db.getIzinEdar().length).toBe(INITIAL_IZIN_EDAR.length);
+    expect(db.getTransaksi()).toEqual(financeArchiveSebelumPurge.transaksi);
+    expect(db.getJurnalKeuangan()).toEqual(financeArchiveSebelumPurge.jurnal);
+    expect(db.getValuasiBatch()).toEqual(financeArchiveSebelumPurge.valuasi);
     expect(db.getCatalogSettings({ judulKatalog: '' })).toEqual({
       judulKatalog: 'Katalog Resmi User 2026'
     });
@@ -768,6 +786,26 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     expect((reloaded.getAllState().entries.izin_edar.value as unknown[]).length).toBe(2);
   });
 
+  it('resetAll menghapus koleksi operasional tetapi mempertahankan data Finance yang diarsipkan', () => {
+    const dir = createTempDir();
+    const store = new ServerDataSyncStore(dir);
+    const financialData = [{ id: 'JRN-ARCHIVE-001', nilai: 123 }];
+    store.setBatch(
+      { keuangan_jurnal: financialData, transaksi: [{ id: 'TRX-ARCHIVE-001' }], website_draft: { judul: 'Draf' } },
+      [],
+      'admin'
+    );
+    const expectedRevision = store.getRevision();
+    const financeVersion = store.getVersions(['keuangan_jurnal']).keuangan_jurnal;
+
+    expect(store.resetAll(expectedRevision)).toBe(expectedRevision + 1);
+    const reloaded = new ServerDataSyncStore(dir);
+    expect(reloaded.getEntry('keuangan_jurnal')?.value).toEqual(financialData);
+    expect(reloaded.getVersions(['keuangan_jurnal']).keuangan_jurnal).toBe(financeVersion);
+    expect(reloaded.getEntry('transaksi')?.value).toEqual([{ id: 'TRX-ARCHIVE-001' }]);
+    expect(reloaded.getEntry('website_draft')).toBeUndefined();
+  });
+
   it('kegagalan menyimpan batch draf tidak mengubah state di memori maupun di disk', () => {
     const dir = createTempDir();
     const store = new ServerDataSyncStore(dir);
@@ -826,6 +864,33 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     };
     expect(canWriteSyncKey(qcRole, 'gudang_penerimaan')).toBe(true);
     expect(canDeleteSyncKey(qcRole, 'gudang_penerimaan')).toBe(false);
+  });
+
+  it('mengarsipkan Finance dari navigasi dan menolak akses serta perubahan sinkronisasi tanpa menghapus bacaan historis', () => {
+    expect(SEMUA_ID_MODUL).not.toContain('finance-akuntansi');
+    expect(DIVISION_ORDER).not.toContain('finance');
+    expect(ALL_TABS.some((tab) => tab.id === 'finance-akuntansi')).toBe(false);
+    expect(bolehAksesModulUi('finance-akuntansi', { aksesPenuh: true, modulDiizinkan: ['finance-akuntansi'] })).toBe(false);
+    expect(bolehAksesModulSesi({ permissions: { 'finance-akuntansi': ['view'] } }, 'finance-akuntansi')).toBe(false);
+
+    const roleFinanceLegacy: RoleDefinition = {
+      id: 'finance-legacy',
+      name: 'Finance Legacy',
+      description: 'Hak historis untuk data Finance',
+      isSystem: false,
+      permissions: { 'finance-akuntansi': ['view', 'update', 'delete'] },
+      updatedAt: '2026-12-05T00:00:00.000Z'
+    };
+    for (const key of ['transaksi', 'transaksi_keuangan', 'keuangan_jurnal', 'keuangan_coa']) {
+      expect(canReadSyncKey(roleFinanceLegacy, key)).toBe(true);
+      expect(canWriteSyncKey(roleFinanceLegacy, key)).toBe(false);
+      expect(canDeleteSyncKey(roleFinanceLegacy, key)).toBe(false);
+    }
+
+    const developerRole: RoleDefinition = { ...roleFinanceLegacy, id: 'developer_it_support' };
+    expect(canReadSyncKey(developerRole, 'keuangan_jurnal')).toBe(true);
+    expect(canWriteSyncKey(developerRole, 'keuangan_jurnal')).toBe(false);
+    expect(canDeleteSyncKey(developerRole, 'keuangan_jurnal')).toBe(false);
   });
 
   it('menonaktifkan koleksi RBAC lama agar akun dan role hanya tersimpan di RBAC server', () => {

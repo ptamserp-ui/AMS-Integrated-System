@@ -449,5 +449,6 @@ export function bolehAksesModul(
   sesi: Pick<SesiLogin, 'permissions'> | null | undefined,
   resource: RbacResourceId
 ): boolean {
+  if (resource === 'finance-akuntansi') return false;
   return punyaIzin(sesi, resource, 'view');
 }

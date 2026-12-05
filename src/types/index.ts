@@ -1,4 +1,4 @@
-export type DivisionId = 'commercial' | 'operations' | 'finance' | 'support';
+export type DivisionId = 'commercial' | 'operations' | 'support';
 
 export type ModuleId =
   // 1. Regulatory Affairs

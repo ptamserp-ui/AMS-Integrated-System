@@ -103,15 +103,6 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   { key: 'hris_mcu', label: 'Rekam Medical Check-Up', moduleId: 'hrd-pelatihan', moduleLabel: 'HRD & General Affairs' },
   { key: 'hris_apd', label: 'Distribusi APD', moduleId: 'hrd-pelatihan', moduleLabel: 'HRD & General Affairs' },
 
-  // Finance & Accounting
-  { key: 'transaksi', label: 'Faktur & Piutang/Hutang', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-  { key: 'keuangan_valuasi_batch', label: 'Valuasi Biaya Batch', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-  { key: 'keuangan_jurnal', label: 'Jurnal Umum & Buku Besar', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-  { key: 'keuangan_coa', label: 'Bagan Akun (CoA)', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-  { key: 'keuangan_referensi_akun', label: 'Daftar Kode Akun Referensi', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-  { key: 'keuangan_periode', label: 'Periode Buku Akuntansi', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-  { key: 'keuangan_tetapan_pajak', label: 'Tetapan Tarif Pajak', moduleId: 'finance-akuntansi', moduleLabel: 'Finance & Accounting' },
-
   // Internal Document, IT & Audit Trail
   { key: 'dokumen_internal_v1', label: 'Internal Document (Quotation/MR/DO/PR/PO/NCR/CAPA)', moduleId: 'dokumen-internal', moduleLabel: 'Internal Document' },
   { key: 'audit_trail', label: 'Jejak Audit Trail Sistem', moduleId: 'it-traceability', moduleLabel: 'IT & Traceability', extraResource: 'audit-trail', itSubTab: 'audit' },

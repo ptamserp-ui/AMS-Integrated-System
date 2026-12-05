@@ -41,6 +41,7 @@ import {
   SyncVersionConflictError,
   validateHrisReplacement
 } from './server/dataSyncStore';
+import { isFinanceSyncKey } from './src/utils/financeArchive';
 import { ActiveDbDriver, PocketBaseArchiveConfig, ServerDbDriverManager } from './server/dbDriverManager';
 import { resolveFirebaseClientConfig, type FirebaseClientConfig } from './src/services/firebaseConfig';
 import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from './src/utils/identitasSinkronisasi';
@@ -1621,6 +1622,12 @@ async function startServer() {
         pesan: 'Koleksi RBAC lama sudah dihapus. Gunakan manajemen RBAC server.'
       });
     }
+    if (isFinanceSyncKey(key)) {
+      return res.status(403).json({
+        error: 'ARCHIVED_FINANCE',
+        pesan: 'Data Finance & Accounting diarsipkan dan tidak dapat diubah.'
+      });
+    }
     if (!isValidSyncKey(key)) {
       return res.status(400).json({ error: 'INVALID_KEY', pesan: 'Kunci sinkronisasi tidak valid.' });
     }
@@ -1770,6 +1777,12 @@ async function startServer() {
       return res.status(410).json({
         error: 'LEGACY_RBAC_REMOVED',
         pesan: 'Koleksi RBAC lama sudah dihapus. Gunakan manajemen RBAC server.'
+      });
+    }
+    if (isFinanceSyncKey(key)) {
+      return res.status(403).json({
+        error: 'ARCHIVED_FINANCE',
+        pesan: 'Data Finance & Accounting diarsipkan dan tidak dapat diubah atau dihapus.'
       });
     }
     if (!isValidSyncKey(key)) {
@@ -2069,6 +2082,12 @@ async function startServer() {
           pesan: 'Koleksi RBAC lama sudah dihapus. Gunakan manajemen RBAC server.'
         });
       }
+      if (isFinanceSyncKey(key)) {
+        return res.status(403).json({
+          error: 'ARCHIVED_FINANCE',
+          pesan: 'Data Finance & Accounting diarsipkan dan tidak dapat diubah melalui purge atau pemulihan.'
+        });
+      }
       if (!isValidSyncKey(key)) {
         return res.status(400).json({ error: 'INVALID_KEY', pesan: `Kunci sinkronisasi tidak valid: ${key}` });
       }
@@ -2157,7 +2176,7 @@ async function startServer() {
         body.ringkasan ||
         (mode === 'restore'
           ? 'Pemulihan data simulasi/dummy bawaan dilakukan melalui server sync.'
-          : 'Pembersihan (purge) selektif data dummy dilakukan; data pengguna, RBAC, CoA, pajak, dan pengaturan situs dipertahankan.')
+          : 'Pembersihan (purge) selektif data dummy dilakukan; data Finance arsip, pengguna, RBAC, dan pengaturan situs dipertahankan.')
     });
 
     res.json({

@@ -1,4 +1,6 @@
-> **Status 25 November 2026: sebagian diimplementasikan.** Jurnal, CoA, posting/void dan kalkulator memiliki tes domain. Koleksi aplikasi memakai cache browser dan sinkronisasi state server; §2 adalah desain SQL target, bukan skema ledger runtime. Alur event-driven dan pembukuan otomatis lintas modul di bawah merupakan rancangan, bukan bukti operasional. Lihat [evaluasi staging](./evaluasi-staging.md).
+> **Arsip per 5 Desember 2026:** modul Finance & Accounting dinonaktifkan dari navigasi, pencarian, dashboard, dan route aplikasi. Hak sinkronisasi server menolak perubahan/penghapusan koleksi keuangan; data dan sumber historis tidak dihapus. Dokumen di bawah dipertahankan sebagai blueprint historis, bukan petunjuk bahwa modul atau integrasinya masih tersedia. Lihat [manifest arsip](../archive/finance-accounting/README.md) dan [evaluasi staging](./evaluasi-staging.md).
+
+> **Status historis 25 November 2026: sebagian diimplementasikan.** Jurnal, CoA, posting/void dan kalkulator memiliki tes domain. Koleksi aplikasi memakai cache browser dan sinkronisasi state server; §2 adalah desain SQL target, bukan skema ledger runtime. Alur event-driven dan pembukuan otomatis lintas modul di bawah merupakan rancangan, bukan bukti operasional.
 
 # Blueprint - Finance & Accounting / F&A (Child)
 

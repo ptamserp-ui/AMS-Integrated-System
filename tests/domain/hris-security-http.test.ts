@@ -335,6 +335,18 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     const initialVersion = initial.body.versions[key] ?? 0;
     const update = (value: string) => ({ updates: { [key]: { value } } });
 
+    const archivedUpdate = await request<JsonRecord>('/api/sync/purge-dummy', 'POST', developerToken, {
+      updates: { keuangan_jurnal: [] },
+      mode: 'restore'
+    });
+    expect(archivedUpdate.status).toBe(403);
+    expect(archivedUpdate.body.error).toBe('ARCHIVED_FINANCE');
+    const archivedDelete = await request<JsonRecord>('/api/sync/purge-dummy', 'POST', developerToken, {
+      deletes: ['transaksi']
+    });
+    expect(archivedDelete.status).toBe(403);
+    expect(archivedDelete.body.error).toBe('ARCHIVED_FINANCE');
+
     expect((await request('/api/sync/purge-dummy', 'POST', developerToken, update('tanpa versi'))).status).toBe(428);
     expect((await request('/api/sync/purge-dummy', 'POST', developerToken, {
       ...update('versi tidak lengkap'),

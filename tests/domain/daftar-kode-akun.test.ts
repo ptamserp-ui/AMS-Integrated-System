@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DaftarKodeAkunTab from '../../src/components/modules/supporting/finance/DaftarKodeAkunTab';
 import { DOKUMEN_REFERENSI_AKUN, INITIAL_REFERENSI_KODE_AKUN } from '../../src/data/referensiKodeAkun';
 import { AMSDatabaseManager } from '../../src/services/pocketbase';
-import { ServerDataSyncStore, canReadSyncKey, canWriteSyncKey, SyncVersionConflictError } from '../../server/dataSyncStore';
+import { ServerDataSyncStore, canDeleteSyncKey, canReadSyncKey, canWriteSyncKey, SyncVersionConflictError } from '../../server/dataSyncStore';
 import type { RoleDefinition } from '../../src/types';
 
 const key = 'keuangan_referensi_akun';
@@ -95,26 +95,26 @@ describe('Daftar Kode Akun referensi', () => {
     expect(() => manager.getReferensiKodeAkun()).toThrow();
   });
 
-  it('server membatasi update Finance, menyimpan seluruh daftar setelah restart dan menolak versi usang', () => {
+  it('menolak perubahan server untuk Finance yang diarsipkan dan mempertahankan data historis setelah restart', () => {
     const role: RoleDefinition = { id: 'uji', name: 'Uji', description: '', isSystem: false, updatedAt: '',
       permissions: { 'finance-akuntansi': ['view'] } };
     expect(canReadSyncKey(role, key)).toBe(true);
     expect(canWriteSyncKey(role, key)).toBe(false);
+    expect(canDeleteSyncKey(role, key)).toBe(false);
     role.permissions['finance-akuntansi'] = ['view', 'create'];
     expect(canWriteSyncKey(role, key)).toBe(false);
     role.permissions['finance-akuntansi'] = ['view', 'update'];
-    expect(canWriteSyncKey(role, key)).toBe(true);
+    expect(canWriteSyncKey(role, key)).toBe(false);
+    expect(canDeleteSyncKey(role, key)).toBe(false);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ams-reference-test-'));
     try {
       const server = new ServerDataSyncStore(dir);
-      const item = manager.getReferensiKodeAkun()[0];
-      manager.simpanReferensiKodeAkun({ ...item, nama: 'Edit di perangkat' }, item, 'Uji');
-      const value = manager.getReferensiKodeAkun();
-      server.setKey(key, value, 'Uji', 0);
+      const historicalValue = manager.getReferensiKodeAkun();
+      server.setKey(key, historicalValue, 'legacy', 0);
       const restarted = new ServerDataSyncStore(dir);
-      expect(restarted.getEntry(key)?.value).toEqual(value);
+      expect(restarted.getEntry(key)?.value).toEqual(historicalValue);
       expect(() => restarted.setKey(key, [], 'Editor usang', 0)).toThrow(SyncVersionConflictError);
-      expect(restarted.getEntry(key)?.value).toEqual(value);
+      expect(restarted.getEntry(key)?.value).toEqual(historicalValue);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

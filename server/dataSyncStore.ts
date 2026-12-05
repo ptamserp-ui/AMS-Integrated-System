@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { KonfigurasiSitus, ProdukKatalog, RbacResourceId, RoleDefinition } from '../src/types/index';
+import { isFinanceSyncKey } from '../src/utils/financeArchive';
 import { normalisasiProdukKatalog, produkKatalogUntukWebsite } from '../src/utils/productCatalog';
 import { gabungkanRfqWebsite, KUNCI_RFQ_WEBSITE } from './websiteRfq';
 import { assertNoPendingJsonFile, readJsonFileIfPresent } from './readJsonFile';
@@ -295,7 +296,7 @@ export function mergeSelfServiceSyncValue(
 }
 
 export function canWriteSyncKey(role: RoleDefinition, key: string): boolean {
-  if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE) return false;
+  if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE || isFinanceSyncKey(key)) return false;
   // Log audit operasional dicatat otomatis saat user sah beraktivitas di modulnya
   if (key === 'audit_trail') return true;
   if (isHrisPersonalSyncKey(key)) {
@@ -340,7 +341,7 @@ export function canWriteSyncKey(role: RoleDefinition, key: string): boolean {
 }
 
 export function canDeleteSyncKey(role: RoleDefinition, key: string): boolean {
-  if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE) return false;
+  if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE || isFinanceSyncKey(key)) return false;
   if (isHrisPersonalSyncKey(key)) {
     if (role.id === 'developer_it_support') return true;
     const permissions = role.permissions['hrd-pelatihan'] || [];
@@ -766,11 +767,15 @@ export class ServerDataSyncStore {
     }
     const keyVersions = { ...this.state.keyVersions };
     for (const [key, entry] of Object.entries(this.state.entries)) {
-      keyVersions[key] = (keyVersions[key] ?? entry.version) + 1;
+      if (!isFinanceSyncKey(key)) {
+        keyVersions[key] = (keyVersions[key] ?? entry.version) + 1;
+      }
     }
     const nextState: AppStateDatabase = {
       ...this.state,
-      entries: {},
+      entries: Object.fromEntries(
+        Object.entries(this.state.entries).filter(([key]) => isFinanceSyncKey(key))
+      ),
       keyVersions,
       revision: this.state.revision + 1
     };

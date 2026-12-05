@@ -42,7 +42,7 @@ const SAMPLE_COLLECTIONS: Record<string, unknown[]> = {
 };
 
 describe('Pencarian teks global berbasis akses role (RBAC)', () => {
-  it('mengembalikan seluruh data cocok untuk pengguna dengan akses penuh tanpa notifikasi penolakan', () => {
+  it('mengecualikan transaksi Finance yang diarsipkan meski pengguna memiliki akses penuh', () => {
     const hasil = executeRoleScopedSearch({
       query: 'Monitor',
       collections: SAMPLE_COLLECTIONS,
@@ -52,14 +52,14 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
       }
     });
 
-    expect(hasil.totalAllowedMatches).toBe(2);
-    expect(hasil.results.map((r) => r.collectionKey)).toEqual(['izin_edar', 'transaksi']);
+    expect(hasil.totalAllowedMatches).toBe(1);
+    expect(hasil.results.map((r) => r.collectionKey)).toEqual(['izin_edar']);
     expect(hasil.hasRestrictedMatches).toBe(false);
     expect(hasil.restrictedMatchCount).toBe(0);
     expect(hasil.notificationMessage).toBeNull();
   });
 
-  it('memblokir data di modul tanpa izin dan memunculkan notifikasi kredensial supervisor', () => {
+  it('tidak menampilkan koleksi Finance terarsip atau notifikasi pencarian Finance', () => {
     const hasil = executeRoleScopedSearch({
       query: 'INV-2026-889',
       collections: SAMPLE_COLLECTIONS,
@@ -76,12 +76,12 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
 
     expect(hasil.results).toHaveLength(0);
     expect(hasil.totalAllowedMatches).toBe(0);
-    expect(hasil.hasRestrictedMatches).toBe(true);
-    expect(hasil.restrictedMatchCount).toBe(1);
-    expect(hasil.notificationMessage).toBe(PESAN_AKSES_PENCARIAN_DITOLAK);
+    expect(hasil.hasRestrictedMatches).toBe(false);
+    expect(hasil.restrictedMatchCount).toBe(0);
+    expect(hasil.notificationMessage).toBeNull();
   });
 
-  it('hanya menampilkan hasil modul yang diizinkan saat keyword juga muncul di modul terbatas', () => {
+  it('hasil modul aktif tidak menautkan ke Finance yang diarsipkan untuk keyword yang sama', () => {
     const hasil = executeRoleScopedSearch({
       query: 'Monitor',
       collections: SAMPLE_COLLECTIONS,
@@ -99,9 +99,9 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
     expect(hasil.totalAllowedMatches).toBe(1);
     expect(hasil.results).toHaveLength(1);
     expect(hasil.results[0]?.moduleId).toBe('ra-pjt');
-    expect(hasil.hasRestrictedMatches).toBe(true);
-    expect(hasil.restrictedMatchCount).toBe(1);
-    expect(hasil.notificationMessage).toBe(PESAN_AKSES_PENCARIAN_DITOLAK);
+    expect(hasil.hasRestrictedMatches).toBe(false);
+    expect(hasil.restrictedMatchCount).toBe(0);
+    expect(hasil.notificationMessage).toBeNull();
   });
 
   it('tidak menampilkan audit_trail jika peran tidak memiliki izin audit-trail:view', () => {

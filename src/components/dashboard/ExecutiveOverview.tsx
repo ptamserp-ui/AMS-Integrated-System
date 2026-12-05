@@ -276,7 +276,7 @@ export default function ExecutiveOverview({
               Executive Dashboard & Pemantauan Divisi
             </h1>
             <p className="text-xs text-blue-100 max-w-3xl leading-relaxed">
-              Pusat komando eksekutif untuk memantau performa bisnis dan empat divisi utama: Commercial, Operations, Finance & Accounting, serta Support.
+              Pusat komando eksekutif untuk memantau performa bisnis dan tiga divisi utama: Commercial, Operations, serta Support.
             </p>
           </div>
 
@@ -736,46 +736,6 @@ export default function ExecutiveOverview({
             <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-emerald-600">
               {bolehAksesModul('produksi-cpakb', aksesEfektif) ? (
                 <>Buka Modul Produksi <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" /></>
-              ) : (
-                <span className="text-slate-500 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Akses Terbatas</span>
-              )}
-            </div>
-          </div>
-
-          {/* Divisi Finance & Accounting */}
-          <div 
-            onClick={() => bukaModulJikaDiizinkan('finance-akuntansi')}
-            className={`bg-white p-5 rounded-2xl border border-slate-200 shadow-xs transition-all group flex flex-col justify-between ${
-              bolehAksesModul('finance-akuntansi', aksesEfektif) ? 'hover:border-cyan-500 hover:shadow-md cursor-pointer' : 'opacity-70 cursor-not-allowed'
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <span className="px-2.5 py-1 rounded-full text-2xs font-bold bg-cyan-100 text-cyan-800">
-                  Finance & Accounting
-                </span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              </div>
-              <h4 className="font-bold text-sm text-slate-900 group-hover:text-cyan-600 transition-colors">
-                Finance & Accounting
-              </h4>
-              <p className="text-xs text-slate-600 mt-1">
-                Buku Besar Ganda, Arus Kas, & Pajak PPN 11% Terintegrasi
-              </p>
-              <div className="mt-4 space-y-2 text-xs pt-3 border-t border-slate-100">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Arus Kas Bersih:</span>
-                  <span className="font-bold text-emerald-700">Positif & Sehat</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Kepatuhan Pajak:</span>
-                  <span className="font-semibold text-slate-800">SPT Masa Lapor</span>
-                </div>
-              </div>
-            </div>
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-cyan-600">
-              {bolehAksesModul('finance-akuntansi', aksesEfektif) ? (
-                <>Buka Modul Keuangan <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" /></>
               ) : (
                 <span className="text-slate-500 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Akses Terbatas</span>
               )}

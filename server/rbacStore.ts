@@ -81,7 +81,6 @@ export const RBAC_RESOURCES: Array<{
   { id: 'sales-marketing', label: 'Sales & e-Katalog LKPP', group: 'Sales & Marketing', actions: ['view', 'create', 'update', 'publish', 'export'] },
   { id: 'product-catalog', label: 'Product Catalog & SKU', group: 'Sales & Marketing', actions: ['view', 'create', 'update', 'export'] },
   { id: 'hrd-pelatihan', label: 'Human Resources (HRD)', group: 'Supporting System', actions: ['view', 'create', 'update', 'delete', 'approve', 'export'] },
-  { id: 'finance-akuntansi', label: 'Finance & Accounting', group: 'Supporting System', actions: ['view', 'create', 'update', 'approve', 'export'] },
   { id: 'dokumen-internal', label: 'Internal Document & Quotation (CDAKB)', group: 'Utama', actions: ['view', 'create', 'update', 'delete', 'approve', 'export'] },
   { id: 'it-traceability', label: 'IT & Traceability Hub', group: 'Supporting System', actions: ['view', 'update', 'export'] },
   { id: 'rbac-admin', label: 'Manajemen Akun & RBAC Server', group: 'Keamanan & Audit', actions: ['view', 'create', 'update', 'delete'] },

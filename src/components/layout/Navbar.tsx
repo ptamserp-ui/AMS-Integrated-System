@@ -11,7 +11,6 @@ import {
   TrendingUp, 
   AlertTriangle, 
   Users, 
-  Coins, 
   Cpu,
   Globe,
   LayoutDashboard,
@@ -71,14 +70,12 @@ const TONE_HOVER = 'hover:bg-blue-50 hover:text-blue-800';
 export const DIVISION_ORDER: DivisionId[] = [
   'commercial',
   'operations',
-  'finance',
   'support'
 ];
 
 export const DIVISION_LABELS: Record<DivisionId, string> = {
   commercial: 'Commercial',
   operations: 'Operations',
-  finance: 'Finance & Accounting',
   support: 'Support'
 };
 
@@ -86,7 +83,6 @@ export const MAIN_MENU: MainMenuItem[] = [
   { kind: 'tab', id: 'website' },
   { kind: 'division', id: 'commercial' },
   { kind: 'division', id: 'operations' },
-  { kind: 'division', id: 'finance' },
   { kind: 'division', id: 'support' },
   { kind: 'tab', id: 'dokumen-internal' },
   { kind: 'tab', id: 'overview' }
@@ -106,8 +102,6 @@ export const ALL_TABS: TabDef[] = [
   { id: 'qc-inspeksi', label: 'Quality Control (QC) / Inspeksi Teknis', short: 'QC', icon: CheckCircle2, group: 'operations', badge: 'RILIS' },
   { id: 'teknisi-service', label: 'Technical & After-Sales Service', short: 'Teknisi', icon: Wrench, group: 'operations' },
   { id: 'produksi-cpakb', label: 'Manufacturing', short: 'CPAKB', icon: Factory, group: 'operations', badge: 'BMR' },
-
-  { id: 'finance-akuntansi', label: 'Finance & Accounting', short: 'Finance', icon: Coins, group: 'finance', badge: 'PPN 11%' },
 
   { id: 'hrd-pelatihan', label: 'HRD & General Affairs (GA)', short: 'HRD & GA', icon: Users, group: 'support' },
   { id: 'it-traceability', label: 'Information Technology (IT)', short: 'IT Hub', icon: Cpu, group: 'support', badge: 'IT' },
