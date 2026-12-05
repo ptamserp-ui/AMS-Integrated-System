@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { KonfigurasiSitus, ProdukKatalog, RbacResourceId, RoleDefinition } from '../src/types/index';
 import { isFinanceSyncKey } from '../src/utils/financeArchive';
+import { isProtectedCatalogOrWebsiteKey } from '../src/utils/purgeProtection';
 import { normalisasiProdukKatalog, produkKatalogUntukWebsite } from '../src/utils/productCatalog';
 import { gabungkanRfqWebsite, KUNCI_RFQ_WEBSITE } from './websiteRfq';
 import { assertNoPendingJsonFile, readJsonFileIfPresent } from './readJsonFile';
@@ -67,7 +68,8 @@ export function isValidSyncKey(key: string): boolean {
 }
 
 function dipertahankanSaatReset(key: string): boolean {
-  return isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
+  return isProtectedCatalogOrWebsiteKey(key) || isFinanceSyncKey(key) ||
+    key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
 }
 
 export function mapSyncKeyToResource(key: string): RbacResourceId {

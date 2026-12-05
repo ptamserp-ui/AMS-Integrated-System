@@ -127,14 +127,8 @@ export function perluMigrasiProdukBawaanCms(katalog: ProdukKatalog[]): boolean {
 }
 
 export function siapkanKatalogProduk(tersimpan?: ProdukKatalog[]): ProdukKatalog[] {
-  if (!Array.isArray(tersimpan)) return buatKatalogProdukDariDaftarHarga();
-  const katalog = tersimpan.map(normalisasiProdukKatalog);
-  if (!perluMigrasiProdukBawaanCms(katalog)) return katalog;
-
-  const dataManual = katalog.filter((produk) =>
-    !produkBawaanCms(produk)
-  );
-  return [...buatKatalogProdukDariDaftarHarga(), ...dataManual];
+  if (!Array.isArray(tersimpan)) return [];
+  return tersimpan.map(normalisasiProdukKatalog);
 }
 
 /** Migrates both existing CMS snapshots without losing edited content or products. */

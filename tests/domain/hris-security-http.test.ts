@@ -508,7 +508,7 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
   });
 
   it('melindungi purge administratif dengan versi setiap kunci dan menolak purge basi secara atomik', async () => {
-    const key = 'website_sync_conflict_probe';
+    const key = 'sales_sync_conflict_probe';
     const known = encodeURIComponent(JSON.stringify([key]));
     const initial = await request<SyncState>(`/api/sync/state?known=${known}`, 'GET', developerToken);
     const initialVersion = initial.body.versions[key] ?? 0;
@@ -525,6 +525,15 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     });
     expect(archivedDelete.status).toBe(403);
     expect(archivedDelete.body.error).toBe('ARCHIVED_FINANCE');
+
+    for (const protectedKey of ['product_catalog', 'catalog_settings_v1', 'website_draft', 'website_published', 'website_content_v', 'website_media_v1']) {
+      const updateProtected = await request<JsonRecord>('/api/sync/purge-dummy', 'POST', developerToken, {
+        updates: { [protectedKey]: [] }
+      });
+      expect(updateProtected.status).toBe(403);
+      expect(updateProtected.body.error).toBe('PROTECTED_CATALOG_OR_WEBSITE');
+      expect((await request('/api/sync/purge-dummy', 'POST', developerToken, { deletes: [protectedKey] })).status).toBe(403);
+    }
 
     expect((await request('/api/sync/purge-dummy', 'POST', developerToken, update('tanpa versi'))).status).toBe(428);
     expect((await request('/api/sync/purge-dummy', 'POST', developerToken, {
@@ -741,7 +750,7 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
       expectedRevision: String(before.body.revision)
     })).status).toBe(400);
 
-    expect((await request('/api/sync/keys/website_reset_conflict_probe', 'PUT', developerToken, {
+    expect((await request('/api/sync/keys/sales_reset_conflict_probe', 'PUT', developerToken, {
       value: { retained: true }
     })).status).toBe(200);
     const staleReset = await request<JsonRecord>('/api/sync/reset', 'POST', developerToken, {
@@ -751,7 +760,7 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     expect(staleReset.body.error).toBe('SYNC_REVISION_CONFLICT');
 
     const unchanged = await request<SyncState>('/api/sync/state', 'GET', developerToken);
-    expect(unchanged.body.entries.website_reset_conflict_probe.value).toEqual({ retained: true });
+    expect(unchanged.body.entries.sales_reset_conflict_probe.value).toEqual({ retained: true });
     expect(unchanged.body.revision).toBeGreaterThan(before.body.revision);
 
     const reset = await request('/api/sync/reset', 'POST', developerToken, {
@@ -759,6 +768,6 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     });
     expect(reset.status).toBe(200);
     const afterReset = await request<SyncState>('/api/sync/state', 'GET', developerToken);
-    expect(afterReset.body.entries.website_reset_conflict_probe).toBeUndefined();
+    expect(afterReset.body.entries.sales_reset_conflict_probe).toBeUndefined();
   });
 });

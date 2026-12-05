@@ -28,6 +28,7 @@
     "cek:ereport": "node --import ./scripts/markdown-raw-loader.mjs --import tsx scripts/cek-ereport-gudang.ts",
     "deploy:check": "tsx scripts/release-check.ts",
     "postgres:import-sync": "tsx scripts/import-postgres-sync.ts",
+    "postgres:import-preserved": "tsx scripts/import-preserved-postgres.ts",
     "verifikasi": "npm run lint && npm run lint:rules && npm run test && npm run cek:semua && npm run build"
   },
   "dependencies": {

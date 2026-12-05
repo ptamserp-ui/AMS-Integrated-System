@@ -135,7 +135,6 @@ import {
 } from '../utils/website';
 import {
   normalisasiProdukKatalog,
-  perluMigrasiProdukBawaanCms,
   produkKatalogUntukWebsite,
   siapkanKatalogProduk
 } from '../utils/productCatalog';
@@ -152,11 +151,13 @@ import {
   kumpulkanIdSeedDiedit,
   normalisasiManifest,
   saringHanyaDataUser,
+  tentukanAsalRekaman,
   type ManifestAsalData,
   type RingkasanAsalKoleksi
 } from '../utils/dataOrigin';
 import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from '../utils/identitasSinkronisasi';
 import { isFinanceSyncKey } from '../utils/financeArchive';
+import { isProtectedCatalogOrWebsiteKey } from '../utils/purgeProtection';
 import { KUNCI_PENDING_MEDIA } from '../utils/websitePrimitives';
 import type { SesiLogin } from '../utils/autentikasi';
 
@@ -305,7 +306,8 @@ const KUNCI_MANIFEST_DATA = 'sistem_data_manifest';
 const LEGACY_RBAC_SYNC_KEYS = new Set(['rb_akun', 'rb_role']);
 const KUNCI_WEBSITE_OTORITATIF_SERVER = new Set(['website_draft', 'website_published', 'sales_website_rfq', 'purchase_order']);
 const dipertahankanSaatPurge = (key: string) =>
-  isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
+  isProtectedCatalogOrWebsiteKey(key) || isFinanceSyncKey(key) ||
+  key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
 
 function isLegacyRbacSyncKey(key: string): boolean {
   return LEGACY_RBAC_SYNC_KEYS.has(key);
@@ -5083,17 +5085,10 @@ export class AMSDatabaseManager {
     if (this.getAuthTokenFromStorage() && !this.initialServerHydrationDone) {
       return daftar;
     }
-    if (this.hasProdukKatalogTersimpan()) {
-      const tersimpan = this.getJson<ProdukKatalog[]>('product_catalog') ?? [];
-      const perluGantiDummy = perluMigrasiProdukBawaanCms(tersimpan);
-      if (perluGantiDummy) {
-        this.setCollection('product_catalog', daftar);
-        this.logAudit('Commercial — Product Catalog', 'Mengganti data bawaan CMS dengan 114 produk rujukan daftar harga AMS V6', 'PRODUCT-CATALOG');
-      }
-      return daftar;
+    if (!this.hasProdukKatalogTersimpan()) {
+      this.setCollection('product_catalog', daftar);
+      this.logAudit('Commercial — Product Catalog', 'Inisialisasi katalog produk kosong', 'PRODUCT-CATALOG');
     }
-    this.setCollection('product_catalog', daftar);
-    this.logAudit('Commercial — Product Catalog', 'Inisialisasi 114 produk rujukan daftar harga AMS V6', 'PRODUCT-CATALOG');
     return daftar;
   }
 
@@ -5488,6 +5483,43 @@ export class AMSDatabaseManager {
       totalMasterSistem,
       totalKonfigurasiUser
     };
+  }
+
+  public getTinjauanDataDummy(): {
+    kandidat: Array<{ key: string; label: string; id: string; asal: 'dummy' | 'user-diedit'; dilindungi: boolean }>;
+    koleksiBelumTersedia: number;
+  } {
+    if (typeof localStorage === 'undefined') throw new Error('Penyimpanan browser tidak tersedia untuk peninjauan.');
+    const rawManifest = localStorage.getItem(STORAGE_PREFIX + KUNCI_MANIFEST_DATA);
+    const manifestData: unknown = rawManifest === null ? null : JSON.parse(rawManifest);
+    if (manifestData !== null && (typeof manifestData !== 'object' || Array.isArray(manifestData))) {
+      throw new Error('Manifest asal data tidak valid; lakukan rekonsiliasi sebelum peninjauan.');
+    }
+    const manifest = normalisasiManifest(manifestData);
+    const kandidat: Array<{ key: string; label: string; id: string; asal: 'dummy' | 'user-diedit'; dilindungi: boolean }> = [];
+    let koleksiBelumTersedia = 0;
+    for (const def of KATALOG_KOLEKSI_DATA) {
+      if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
+      const raw = localStorage.getItem(STORAGE_PREFIX + def.key);
+      if (raw === null) {
+        koleksiBelumTersedia++;
+        continue;
+      }
+      const items: unknown = JSON.parse(raw);
+      if (!Array.isArray(items)) throw new Error(`Koleksi ${def.key} tidak valid; lakukan rekonsiliasi.`);
+      for (const item of items) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const record = item as Record<string, unknown>;
+        const id = typeof record.id === 'string' && record.id ? record.id
+          : typeof record.kode === 'string' && record.kode ? record.kode : '';
+        if (!id) continue;
+        const asal = tentukanAsalRekaman(def.key, item, manifest);
+        if (asal === 'dummy' || asal === 'user-diedit') {
+          kandidat.push({ key: def.key, label: def.label, id, asal, dilindungi: dipertahankanSaatPurge(def.key) });
+        }
+      }
+    }
+    return { kandidat, koleksiBelumTersedia };
   }
 
   private snapshotLocalSyncKeys(keys: string[]): Map<string, string | null> {

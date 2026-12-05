@@ -135,6 +135,8 @@ export default function ITModule({
   const [cariKoleksi, setCariKoleksi] = useState('');
   const [hanyaYangAdaIsi, setHanyaYangAdaIsi] = useState(false);
   const [modalPurge, setModalPurge] = useState<'purge' | 'restore' | 'reset' | null>(null);
+  const [tinjauanDummy, setTinjauanDummy] = useState<ReturnType<typeof db.getTinjauanDataDummy> | null>(null);
+  const [errorTinjauanDummy, setErrorTinjauanDummy] = useState('');
   const [pertahankanEditUser, setPertahankanEditUser] = useState(true);
   const [pertahankanStrukturGudang, setPertahankanStrukturGudang] = useState(true);
   const [sedangMemprosesPurge, setSedangMemprosesPurge] = useState(false);
@@ -468,7 +470,7 @@ export default function ITModule({
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span className="font-medium">{exportNotice}</span>
           </div>
-          <button 
+          <button
             onClick={() => setExportNotice(null)}
             className="text-emerald-700 hover:text-emerald-900 p-1"
           >
@@ -903,6 +905,22 @@ export default function ITModule({
               </div>
 
               <div className="flex items-center gap-2 flex-wrap shrink-0">
+                {sesiAktif?.isHiddenDeveloper && <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      setTinjauanDummy(db.getTinjauanDataDummy());
+                      setErrorTinjauanDummy('');
+                    } catch (error) {
+                      console.error('Gagal meninjau data dummy:', error);
+                      setTinjauanDummy(null);
+                      setErrorTinjauanDummy('Peninjauan gagal. Periksa penyimpanan dan rekonsiliasi data sebelum pembersihan.');
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  Tinjau kandidat
+                </button>}
                 <button
                   type="button"
                   onClick={() => setModalPurge('purge')}
@@ -928,6 +946,35 @@ export default function ITModule({
                 </button>
               </div>
             </div>
+
+            {sesiAktif?.isHiddenDeveloper && errorTinjauanDummy && <p role="alert" className="text-xs text-rose-700">{errorTinjauanDummy}</p>}
+            {sesiAktif?.isHiddenDeveloper && tinjauanDummy && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-slate-800">
+                <h4 className="font-bold">Tinjauan kandidat lokal ({tinjauanDummy.kandidat.length})</h4>
+                <p className="mt-1">
+                  Hanya rekaman yang tersimpan di browser ini dan cocok dengan seed yang dikenali atau pernah diedit ditampilkan.
+                  Tidak ada data yang dihapus. Data yang tidak dikenali, antrean offline, server, dan perangkat lain memerlukan
+                  pemeriksaan terpisah. {tinjauanDummy.koleksiBelumTersedia} koleksi belum tersedia di browser ini.
+                  Purge lama tidak menggunakan persetujuan per rekaman dari daftar ini.
+                </p>
+                <div className="mt-2 max-h-64 overflow-auto">
+                  <table className="w-full text-left">
+                    <thead><tr><th>Koleksi</th><th>ID</th><th>Asal</th><th>Perlindungan</th></tr></thead>
+                    <tbody>
+                      {tinjauanDummy.kandidat.map((item, index) => (
+                        <tr key={`${item.key}-${item.id}-${index}`} className="border-t border-amber-200">
+                          <td className="py-1 pr-2">{item.label}</td>
+                          <td className="py-1 pr-2">{item.id}</td>
+                          <td className="py-1 pr-2">{item.asal === 'dummy' ? 'Seed dikenali' : 'Seed diedit'}</td>
+                          <td className="py-1">{item.dilindungi ? 'Dilindungi dari purge' : 'Perlu keputusan'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {tinjauanDummy.kandidat.length === 0 && <p className="mt-2">Tidak ada seed yang dikenali dalam koleksi lokal yang tersedia.</p>}
+                </div>
+              </div>
+            )}
 
             {/* 4 Kartu Ringkasan */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -1478,6 +1525,7 @@ export default function ITModule({
                   <p>
                     Sistem akan menghapus <strong className="text-rose-700">{ringkasanAsal.totalDummy} rekaman dummy bawaan</strong> dari koleksi operasional yang diikutsertakan dan menyambung ulang rantai hash gudang. Data Finance &amp; Accounting yang diarsipkan tidak diubah.
                   </p>
+                  <p className="text-rose-800">Purge ini bersifat massal dan tidak menggunakan daftar tinjauan atau persetujuan per rekaman.</p>
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
                     <div className="font-bold">Tetap Dipertahankan 100%:</div>
                     <ul className="list-disc pl-4 space-y-0.5 text-2xs">

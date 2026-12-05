@@ -71,6 +71,52 @@ class MemoryStorage implements Storage {
 }
 
 describe('dataOrigin.ts — klasifikasi asal data & penyaringan selektif', () => {
+  describe('tinjauan kandidat dummy lokal', () => {
+    const originalLocalStorage = globalThis.localStorage;
+
+    beforeEach(() => {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: new MemoryStorage(), configurable: true, writable: true
+      });
+    });
+
+    afterEach(() => {
+      if (originalLocalStorage === undefined) Reflect.deleteProperty(globalThis, 'localStorage');
+      else Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage, configurable: true, writable: true
+      });
+    });
+
+    it('menampilkan seed identik dan diedit tanpa mengubah data atau memasukkan data baru', () => {
+      const entries = [
+        INITIAL_IZIN_EDAR[0],
+        { ...INITIAL_IZIN_EDAR[1], keterangan: 'Diedit pengguna' },
+        { ...INITIAL_IZIN_EDAR[0], id: 'INPUT-USER' }
+      ];
+      const original = JSON.stringify(entries);
+      localStorage.setItem('ams_alkes_izin_edar', original);
+      localStorage.setItem('ams_alkes_gudang_penerimaan', JSON.stringify([INITIAL_TERIMA_BARANG[0]]));
+      const before = localStorage.length;
+
+      const result = db.getTinjauanDataDummy();
+      expect(result.kandidat).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: INITIAL_IZIN_EDAR[0].id, asal: 'dummy', dilindungi: false }),
+        expect.objectContaining({ id: INITIAL_IZIN_EDAR[1].id, asal: 'user-diedit', dilindungi: false }),
+        expect.objectContaining({ id: INITIAL_TERIMA_BARANG[0].id, asal: 'dummy', dilindungi: true })
+      ]));
+      expect(result.kandidat.some((item) => item.id === 'INPUT-USER')).toBe(false);
+      expect(result.koleksiBelumTersedia).toBeGreaterThan(0);
+      expect(localStorage.length).toBe(before);
+      expect(localStorage.getItem('ams_alkes_izin_edar')).toBe(original);
+    });
+
+    it('menolak data lokal yang rusak alih-alih menyajikan daftar kosong', () => {
+      localStorage.setItem('ams_alkes_izin_edar', '{invalid');
+      expect(() => db.getTinjauanDataDummy()).toThrow();
+      expect(localStorage.getItem('ams_alkes_izin_edar')).toBe('{invalid');
+    });
+  });
+
   it('membedakan rekaman dummy, user-diedit, dan user-baru secara akurat', () => {
     const manifest = buatManifestDefault();
     const dummyItem = { ...INITIAL_IZIN_EDAR[0] };
@@ -543,6 +589,10 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     // 5. Simpan konfigurasi user (katalog & situs web)
     db.saveCatalogSettings({ judulKatalog: 'Katalog Resmi User 2026' });
     db.setSettingJson('quotation_identitas_v1', { namaPerusahaan: 'PT User Medika' });
+    const katalogAsli = JSON.stringify([{ id: 'produk-asli', nama: 'Produk Asli', varianSku: [] }]);
+    const drafAsli = JSON.stringify({ judul: 'Website Asli' });
+    localStorage.setItem('ams_alkes_product_catalog', katalogAsli);
+    localStorage.setItem('ams_alkes_website_draft', drafAsli);
 
     // 6. Pantau notifikasi reaktif db.subscribe saat purge berjalan
     let notifikasiIzin = 0;
@@ -566,6 +616,8 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     unsubAll();
 
     expect(hasilPurge.ok).toBe(true);
+    expect(localStorage.getItem('ams_alkes_product_catalog')).toBe(katalogAsli);
+    expect(localStorage.getItem('ams_alkes_website_draft')).toBe(drafAsli);
     expect(hasilPurge.terhapusDummy).toBeGreaterThan(0);
     expect(notifikasiIzin).toBeGreaterThan(0);
     expect(notifikasiAll).toBeGreaterThan(0);
@@ -833,12 +885,17 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     expect((reloaded.getAllState().entries.izin_edar.value as unknown[]).length).toBe(2);
   });
 
-  it('resetAll menghapus koleksi operasional tetapi mempertahankan data Finance yang diarsipkan', () => {
+  it('resetAll mempertahankan Finance, katalog dan CMS serta menghapus koleksi lain', () => {
     const dir = createTempDir();
     const store = new ServerDataSyncStore(dir);
     const financialData = [{ id: 'JRN-ARCHIVE-001', nilai: 123 }];
     store.setBatch(
-      { keuangan_jurnal: financialData, transaksi: [{ id: 'TRX-ARCHIVE-001' }], website_draft: { judul: 'Draf' } },
+      {
+        keuangan_jurnal: financialData, transaksi: [{ id: 'TRX-ARCHIVE-001' }],
+        website_draft: { judul: 'Draf' }, website_content_v: 1,
+        product_catalog: [{ id: 'produk-asli' }], catalog_settings_v1: { aktif: true },
+        sales_prospek: [{ id: 'hapus' }]
+      },
       [],
       'admin'
     );
@@ -850,7 +907,11 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     expect(reloaded.getEntry('keuangan_jurnal')?.value).toEqual(financialData);
     expect(reloaded.getVersions(['keuangan_jurnal']).keuangan_jurnal).toBe(financeVersion);
     expect(reloaded.getEntry('transaksi')?.value).toEqual([{ id: 'TRX-ARCHIVE-001' }]);
-    expect(reloaded.getEntry('website_draft')).toBeUndefined();
+    expect(reloaded.getEntry('website_draft')?.value).toEqual({ judul: 'Draf' });
+    expect(reloaded.getEntry('website_content_v')?.value).toBe(1);
+    expect(reloaded.getEntry('product_catalog')?.value).toEqual([{ id: 'produk-asli' }]);
+    expect(reloaded.getEntry('catalog_settings_v1')?.value).toEqual({ aktif: true });
+    expect(reloaded.getEntry('sales_prospek')).toBeUndefined();
   });
 
   it('kegagalan menyimpan batch draf tidak mengubah state di memori maupun di disk', () => {

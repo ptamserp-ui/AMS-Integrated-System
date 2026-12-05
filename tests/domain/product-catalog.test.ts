@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buatKatalogProdukDariDaftarHarga,
   normalisasiProdukKatalog,
-  perluMigrasiProdukBawaanCms,
   produkKatalogUntukWebsite,
   siapkanKatalogProduk,
   terapkanReferensiHargaTerjemahan
@@ -91,7 +90,7 @@ describe('katalog rujukan daftar harga AMS V6', () => {
     expect(katalog[11]?.spesifikasi).toContain('non-oil aerosol; adjustable nose clip');
   });
 
-  it('mengganti produk bawaan CMS tetapi mempertahankan produk manual dan yang dikunci', () => {
+  it('tidak mengisi katalog kosong atau mengganti produk tersimpan dengan referensi', () => {
     const [referensi] = buatKatalogProdukDariDaftarHarga();
     if (!referensi) throw new Error('Data rujukan produk tidak tersedia');
     const lama = [
@@ -101,12 +100,13 @@ describe('katalog rujukan daftar harga AMS V6', () => {
       { ...referensi, id: 'produk-terkunci', sumberId: 'IE-EDITED', dikunci: true }
     ];
 
-    expect(perluMigrasiProdukBawaanCms(lama)).toBe(true);
+    expect(siapkanKatalogProduk()).toEqual([]);
+    expect(siapkanKatalogProduk([])).toEqual([]);
     const hasil = siapkanKatalogProduk(lama);
 
-    expect(hasil).toHaveLength(116);
-    expect(hasil.some((produk) => produk.id === 'produk-dummy')).toBe(false);
-    expect(hasil.some((produk) => produk.id === 'rujuk-produk-dummy')).toBe(false);
+    expect(hasil).toHaveLength(4);
+    expect(hasil.some((produk) => produk.id === 'produk-dummy')).toBe(true);
+    expect(hasil.some((produk) => produk.id === 'rujuk-produk-dummy')).toBe(true);
     expect(hasil.some((produk) => produk.id === 'manual-user')).toBe(true);
     expect(hasil.some((produk) => produk.id === 'produk-terkunci')).toBe(true);
   });

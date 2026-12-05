@@ -42,6 +42,7 @@ import {
   validateHrisReplacement
 } from './server/dataSyncStore';
 import { isFinanceSyncKey } from './src/utils/financeArchive';
+import { isProtectedCatalogOrWebsiteKey } from './src/utils/purgeProtection';
 import { bolehAjukanPO, bolehUbahStatusPO, buatPengajuanPO, statusPOBerikutnya, validasiPenggantianPemasok } from './server/purchaseOrders';
 import { ActiveDbDriver, PocketBaseArchiveConfig, ServerDbDriverManager } from './server/dbDriverManager';
 import { resolveFirebaseClientConfig, type FirebaseClientConfig } from './src/services/firebaseConfig';
@@ -2239,6 +2240,12 @@ async function startServer() {
         return res.status(403).json({
           error: 'ARCHIVED_FINANCE',
           pesan: 'Data Finance & Accounting diarsipkan dan tidak dapat diubah melalui purge atau pemulihan.'
+        });
+      }
+      if (isProtectedCatalogOrWebsiteKey(key)) {
+        return res.status(403).json({
+          error: 'PROTECTED_CATALOG_OR_WEBSITE',
+          pesan: 'Product Catalog dan data CMS Website tidak dapat diubah melalui purge atau pemulihan.'
         });
       }
       if (!isValidSyncKey(key)) {
