@@ -29,6 +29,7 @@
     "deploy:check": "tsx scripts/release-check.ts",
     "postgres:import-sync": "tsx scripts/import-postgres-sync.ts",
     "postgres:import-preserved": "tsx scripts/import-preserved-postgres.ts",
+    "data:purge-non-preserved": "tsx scripts/purge-non-preserved-data.ts",
     "verifikasi": "npm run lint && npm run lint:rules && npm run test && npm run cek:semua && npm run build"
   },
   "dependencies": {

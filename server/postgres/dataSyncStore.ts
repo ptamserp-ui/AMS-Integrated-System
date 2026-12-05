@@ -102,6 +102,8 @@ export class PostgresDataSyncStore {
     return this.view.getPublicWebsiteMedia(id, snapshot);
   }
   public getPublicState() { this.assertHealthy(); return structuredClone(this.view.getPublicState()); }
+  public getCleanSlateEpoch() { this.assertHealthy(); return this.view.getCleanSlateEpoch(); }
+  public isCleanSlateActive() { this.assertHealthy(); return this.view.isCleanSlateActive(); }
   public getAllState(versions?: Record<string, number>) {
     this.assertHealthy();
     return structuredClone(this.view.getAllState(versions));
@@ -188,6 +190,11 @@ export class PostgresDataSyncStore {
 
   public resetAll(...args: Parameters<ServerDataSyncStore['resetAll']>): Promise<ReturnType<ServerDataSyncStore['resetAll']>> {
     return this.mutate('reset', 'sync-reset', (store) => store.resetAll(...args));
+  }
+
+  public purgeAllNonPreserved(...args: Parameters<ServerDataSyncStore['purgeAllNonPreserved']>): Promise<ReturnType<ServerDataSyncStore['purgeAllNonPreserved']>> {
+    const [actor] = args;
+    return this.mutate('reset', actor || 'sync-purge-non-preserved', (store) => store.purgeAllNonPreserved(...args));
   }
 
   public hydrateFromCloud(..._args: Parameters<ServerDataSyncStore['hydrateFromCloud']>): Promise<ReturnType<ServerDataSyncStore['hydrateFromCloud']>> {

@@ -72,7 +72,6 @@ import {
   TARGET_KONVERSI_DOKUMEN,
   ambilDetailHargaPoUmum,
   ambilSkemaDokumen,
-  buatContohDokumenInternalAwal,
   buatDokumenInternalBaru,
   buatNomorDokumenOtomatis,
   buatPayloadQrVerifikasi,
@@ -227,9 +226,9 @@ function gabungQuotationLegacy(daftarSaatIni: DokumenInternal[], role: UserRole)
 
 function bacaAtauInisialisasiDaftar(role: UserRole): DokumenInternal[] {
   const tersimpan = db.getSettingJson<DokumenInternal[]>(KUNCI_DOKUMEN_INTERNAL);
-  const dasar = Array.isArray(tersimpan) && tersimpan.length > 0 ? tersimpan : buatContohDokumenInternalAwal();
+  const dasar = Array.isArray(tersimpan) ? tersimpan : [];
   const { hasil, adaBaru } = gabungQuotationLegacy(dasar, role);
-  if ((!Array.isArray(tersimpan) || tersimpan.length === 0 || adaBaru) && (!bacaSesi() || db.hasCompletedServerHydration())) {
+  if (adaBaru && (!bacaSesi() || db.hasCompletedServerHydration())) {
     db.setSettingJson(KUNCI_DOKUMEN_INTERNAL, hasil);
   }
   return hasil;
@@ -264,13 +263,21 @@ export default function DokumenInternalModule({
   const hakPeran = useMemo(() => hakAksesPeranDokumen(currentRole, sesi), [currentRole, sesi]);
   const tingkatPeran = petakanPeranKeTingkat(currentRole);
 
+  const buatDrafKosong = () =>
+    buatDokumenInternalBaru({
+      jenis: 'quotation',
+      daftarAda: [],
+      namaPembuat: namaAktor,
+      peranPembuat: currentRole
+    });
+
   const [daftar, setDaftar] = useState<DokumenInternal[]>(() => bacaAtauInisialisasiDaftar(currentRole));
   const [identitas, setIdentitas] = useState<IdentitasKopDokumenInternal>(() => buatIdentitasDefault());
   const [dokumenAktifId, setDokumenAktifId] = useState<string>(
     () => bacaAtauInisialisasiDaftar(currentRole)[0]?.id || ''
   );
   const [draf, setDraf] = useState<DokumenInternal>(
-    () => bacaAtauInisialisasiDaftar(currentRole)[0]
+    () => bacaAtauInisialisasiDaftar(currentRole)[0] ?? buatDrafKosong()
   );
   const drafDirtyRef = useRef(false);
   const perbaruiDrafEdit = (updater: (prev: DokumenInternal) => DokumenInternal) => {
@@ -306,12 +313,18 @@ export default function DokumenInternalModule({
   useEffect(() => {
     void dbTick;
     const segar = db.getSettingJson<DokumenInternal[]>(KUNCI_DOKUMEN_INTERNAL);
-    if (Array.isArray(segar) && segar.length > 0) {
-      const { hasil, adaBaru } = gabungQuotationLegacy(segar, currentRole);
-      if (adaBaru && (!bacaSesi() || db.hasCompletedServerHydration())) {
-        db.setSettingJson(KUNCI_DOKUMEN_INTERNAL, hasil);
+    const dasar = Array.isArray(segar) ? segar : [];
+    const { hasil, adaBaru } = gabungQuotationLegacy(dasar, currentRole);
+    if (adaBaru && (!bacaSesi() || db.hasCompletedServerHydration())) {
+      db.setSettingJson(KUNCI_DOKUMEN_INTERNAL, hasil);
+    }
+    setDaftar(hasil);
+    if (hasil.length === 0) {
+      setDokumenAktifId('');
+      if (!drafDirtyRef.current) {
+        setDrafTersinkron(buatDrafKosong());
       }
-      setDaftar(hasil);
+    } else {
       const cocok = hasil.find((item) => item.id === dokumenAktifId);
       if (cocok && !drafDirtyRef.current) {
         setDrafTersinkron(cocok);

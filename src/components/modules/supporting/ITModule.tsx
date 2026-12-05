@@ -134,7 +134,7 @@ export default function ITModule({
   const [filterKategoriData, setFilterKategoriData] = useState<'SEMUA' | KategoriPenyimpananData>('SEMUA');
   const [cariKoleksi, setCariKoleksi] = useState('');
   const [hanyaYangAdaIsi, setHanyaYangAdaIsi] = useState(false);
-  const [modalPurge, setModalPurge] = useState<'purge' | 'restore' | 'reset' | null>(null);
+  const [modalPurge, setModalPurge] = useState<'purge' | 'restore' | 'reset' | 'clean-slate' | null>(null);
   const [tinjauanDummy, setTinjauanDummy] = useState<ReturnType<typeof db.getTinjauanDataDummy> | null>(null);
   const [errorTinjauanDummy, setErrorTinjauanDummy] = useState('');
   const [pertahankanEditUser, setPertahankanEditUser] = useState(true);
@@ -338,6 +338,9 @@ export default function ITModule({
         setExportNotice(res.pesan);
       } else if (modalPurge === 'reset') {
         await db.resetToDefaults();
+      } else if (modalPurge === 'clean-slate') {
+        const res = await db.purgeAllNonPreservedData();
+        setExportNotice(res.pesan);
       }
       setAuditList(db.getAuditTrail());
       setConnStatus(db.getConnectionStatus());
@@ -944,6 +947,15 @@ export default function ITModule({
                 >
                   Reset Penuh
                 </button>
+                {sesiAktif?.isHiddenDeveloper && (
+                  <button
+                    type="button"
+                    onClick={() => setModalPurge('clean-slate')}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Hapus Seluruh Data Non-Inti
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1503,6 +1515,7 @@ export default function ITModule({
                     {modalPurge === 'purge' && 'Konfirmasi Purge Data Dummy'}
                     {modalPurge === 'restore' && 'Pulihkan Data Simulasi Standar'}
                     {modalPurge === 'reset' && 'Reset Penuh State Aplikasi'}
+                    {modalPurge === 'clean-slate' && 'Hapus Seluruh Data Non-Inti'}
                   </h3>
                   <p className="text-2xs text-slate-500">
                     Perubahan disinkronkan secara atomik ke server &amp; perangkat lain
@@ -1573,6 +1586,12 @@ export default function ITModule({
                   <strong>Peringatan:</strong> Reset penuh menghapus seluruh state sinkronisasi data aplikasi (kecuali akun &amp; peran RBAC server) lalu memuat ulang halaman ke kondisi awal sistem. Gunakan opsi <strong>Purge Data Dummy</strong> bila Anda hanya ingin membuang contoh dummy tanpa menghapus data input pengguna.
                 </p>
               )}
+
+              {modalPurge === 'clean-slate' && (
+                <p className="text-rose-800 bg-rose-50 border border-rose-200 p-3 rounded-xl">
+                  <strong>Peringatan:</strong> Menghapus bersih seluruh data aplikasi dan riwayat audit di server serta cache browser yang terhubung, hanya mempertahankan <strong>Akun, Product Catalog, dan CMS Website</strong>.
+                </p>
+              )}
             </div>
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
@@ -1600,7 +1619,9 @@ export default function ITModule({
                     ? 'Ya, Purge Data Dummy'
                     : modalPurge === 'restore'
                       ? 'Ya, Pulihkan Simulasi'
-                      : 'Ya, Reset Penuh'}
+                      : modalPurge === 'clean-slate'
+                        ? 'Ya, Hapus Seluruh Data Non-Inti'
+                        : 'Ya, Reset Penuh'}
               </button>
             </div>
           </div>

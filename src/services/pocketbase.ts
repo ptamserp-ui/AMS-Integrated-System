@@ -302,7 +302,12 @@ const KUNCI_ANTREAN_SYNC = '__ams_pending_sync_v2';
 const KUNCI_ANTREAN_SYNC_LEGACY = '__ams_pending_sync_v1';
 const KUNCI_LAST_SYNC_USER = '__ams_last_sync_user_v1';
 const KUNCI_TAHAN_RESET_SYNC = '__ams_sync_reset_hold_v1';
+const KUNCI_CLEAN_SLATE_EPOCH = '__ams_clean_slate_epoch_v1';
+const KUNCI_CLEAN_SLATE_BOOT = '__ams_clean_slate_boot_v1';
 const KUNCI_MANIFEST_DATA = 'sistem_data_manifest';
+const IS_BROWSER_APP_RUNTIME =
+  typeof window !== 'undefined' &&
+  !Boolean((globalThis as { __vitest_worker__?: unknown }).__vitest_worker__);
 const LEGACY_RBAC_SYNC_KEYS = new Set(['rb_akun', 'rb_role']);
 const KUNCI_WEBSITE_OTORITATIF_SERVER = new Set(['website_draft', 'website_published', 'sales_website_rfq', 'purchase_order']);
 const dipertahankanSaatPurge = (key: string) =>
@@ -388,6 +393,13 @@ export class AMSDatabaseManager {
       } catch {
         /* abaikan bila penyimpanan privat/penuh */
       }
+    }
+    if (
+      IS_BROWSER_APP_RUNTIME &&
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(KUNCI_CLEAN_SLATE_BOOT) !== '1'
+    ) {
+      this.terapkanCleanSlateLokal(0, false);
     }
     this.muatAntreanSyncPersisten();
     this.pasangPendengarLintasTab();
@@ -1616,6 +1628,121 @@ export class AMSDatabaseManager {
     this.disconnectRealtimeSync();
   }
 
+  private isPreservedCleanSlateKey(syncKey: string): boolean {
+    return isProtectedCatalogOrWebsiteKey(syncKey) || syncKey === KUNCI_MANIFEST_DATA;
+  }
+
+  private bersihkanItemDummyNieDariCacheInti(): void {
+    if (typeof localStorage === 'undefined') return;
+    const isNieSeedDummy = (item: unknown): boolean => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const rec = item as { id?: unknown; sumberId?: unknown; dikunci?: unknown };
+      if (rec.dikunci === true) return false;
+      return (
+        (typeof rec.id === 'string' && /^produk-NIE-00[1-6]$/.test(rec.id)) ||
+        (typeof rec.sumberId === 'string' && /^NIE-00[1-6]$/.test(rec.sumberId))
+      );
+    };
+    try {
+      const rawCatalog = localStorage.getItem(STORAGE_PREFIX + 'product_catalog');
+      if (rawCatalog) {
+        const parsed = JSON.parse(rawCatalog) as unknown;
+        if (Array.isArray(parsed)) {
+          const filtered = parsed.filter((item) => !isNieSeedDummy(item));
+          if (filtered.length !== parsed.length) {
+            localStorage.setItem(STORAGE_PREFIX + 'product_catalog', JSON.stringify(filtered));
+          }
+        }
+      }
+      for (const siteKey of ['website_draft', 'website_published']) {
+        const rawSite = localStorage.getItem(STORAGE_PREFIX + siteKey);
+        if (!rawSite) continue;
+        const parsedSite = JSON.parse(rawSite) as Record<string, unknown> | null;
+        const produk = parsedSite?.produk as { item?: unknown[] } | undefined;
+        if (parsedSite && produk && Array.isArray(produk.item)) {
+          const filteredItems = produk.item.filter((item) => !isNieSeedDummy(item));
+          if (filteredItems.length !== produk.item.length) {
+            localStorage.setItem(
+              STORAGE_PREFIX + siteKey,
+              JSON.stringify({ ...parsedSite, produk: { ...produk, item: filteredItems } })
+            );
+          }
+        }
+      }
+    } catch {
+      /* abaikan bila JSON lokal tidak valid */
+    }
+  }
+
+  public terapkanCleanSlateLokal(cleanSlateEpoch: number, notifyListeners = true): boolean {
+    if (typeof localStorage === 'undefined') return false;
+    const appliedEpoch = Number(localStorage.getItem(KUNCI_CLEAN_SLATE_EPOCH) || '0');
+    if (cleanSlateEpoch > 0 && Number.isFinite(appliedEpoch) && appliedEpoch >= cleanSlateEpoch) {
+      return false;
+    }
+    this.latestSyncOp.clear();
+    this.pendingSyncKeys.clear();
+    this.pendingSyncExpectedVersions.clear();
+    this.conflictedSyncKeys.clear();
+    this.syncRetryCounts.clear();
+    for (const timer of this.syncRetryTimers.values()) clearTimeout(timer);
+    this.syncRetryTimers.clear();
+    this.pendingSyncCorrupted = false;
+    this.syncHoldReason = null;
+
+    this.isApplyingRemote = true;
+    try {
+      for (const extraKey of [
+        KUNCI_ANTREAN_SYNC,
+        KUNCI_ANTREAN_SYNC_LEGACY,
+        KUNCI_TAHAN_RESET_SYNC,
+        KUNCI_PENDING_MEDIA,
+        'ams_quotation_history',
+        'ams_quotation_company_profile',
+        'ams_analytics_prefs'
+      ]) {
+        localStorage.removeItem(extraKey);
+      }
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const fullKey = localStorage.key(i);
+        if (!fullKey || !fullKey.startsWith(STORAGE_PREFIX) || fullKey === KUNCI_SESI_AUTH) continue;
+        const syncKey = fullKey.slice(STORAGE_PREFIX.length);
+        if (!this.isPreservedCleanSlateKey(syncKey)) {
+          localStorage.removeItem(fullKey);
+          delete this.serverVersions[syncKey];
+        }
+      }
+      this.bersihkanItemDummyNieDariCacheInti();
+      const prevManifest = this.getManifestData();
+      const nextManifest: ManifestAsalData = {
+        ...prevManifest,
+        versi: 1,
+        dummyDihapus: true,
+        semuaNonIntiDihapus: true,
+        ...(cleanSlateEpoch > 0 ? { cleanSlateEpoch } : prevManifest.cleanSlateEpoch ? { cleanSlateEpoch: prevManifest.cleanSlateEpoch } : {}),
+        dummyDihapusPada: prevManifest.dummyDihapusPada || new Date().toISOString(),
+        userEditedIds: {},
+        deletedSeedIds: {},
+        seededAuditIds: []
+      };
+      localStorage.setItem(STORAGE_PREFIX + KUNCI_MANIFEST_DATA, JSON.stringify(nextManifest));
+      if (cleanSlateEpoch > 0) {
+        localStorage.setItem(KUNCI_CLEAN_SLATE_EPOCH, String(cleanSlateEpoch));
+      }
+      localStorage.setItem(KUNCI_CLEAN_SLATE_BOOT, '1');
+      if (notifyListeners) {
+        this.notifyLocal('all');
+        Array.from(this.listeners.keys()).forEach((k) => {
+          if (k !== 'all') this.notifyLocal(k);
+        });
+      }
+    } finally {
+      this.isApplyingRemote = false;
+    }
+    this.updateConnectionStatusLabel();
+    return true;
+  }
+
   private applyRemoteEntry(
     key: string,
     value: unknown,
@@ -1624,18 +1751,21 @@ export class AMSDatabaseManager {
     forceApply = false
   ): boolean {
     if (isLegacyRbacSyncKey(key)) return false;
-    if (
-      key === KUNCI_MANIFEST_DATA &&
-      value && typeof value === 'object' &&
-      (value as Partial<ManifestAsalData>).dummyDihapus &&
-      !this.getManifestData().dummyDihapus &&
-      this.hasPendingOfflineChanges()
-    ) {
-      this.tahanSinkronisasi(
-        'Data server dibersihkan saat perubahan offline masih tertunda. Jangan hapus data browser; hubungi administrator untuk rekonsiliasi.',
-        true
-      );
-      return false;
+    if (key === KUNCI_MANIFEST_DATA && value && typeof value === 'object' && !Array.isArray(value)) {
+      const m = value as Partial<ManifestAsalData>;
+      if (typeof m.cleanSlateEpoch === 'number' && Number.isSafeInteger(m.cleanSlateEpoch) && m.cleanSlateEpoch > 0) {
+        this.terapkanCleanSlateLokal(m.cleanSlateEpoch, false);
+      } else if (
+        m.dummyDihapus &&
+        !this.getManifestData().dummyDihapus &&
+        this.hasPendingOfflineChanges()
+      ) {
+        this.tahanSinkronisasi(
+          'Data server dibersihkan saat perubahan offline masih tertunda. Jangan hapus data browser; hubungi administrator untuk rekonsiliasi.',
+          true
+        );
+        return false;
+      }
     }
     if (this.pendingSyncKeys.has(key)) return false;
     if (typeof localStorage === 'undefined') return false;
@@ -1690,10 +1820,20 @@ export class AMSDatabaseManager {
       if (res.ok) {
         const data = (await res.json()) as {
           revision?: number;
+          cleanSlateEpoch?: number;
           entries?: Record<string, { value: unknown; version: number }>;
         };
         if (typeof data.revision === 'number') {
           this.serverRevision = Math.max(this.serverRevision, data.revision);
+        }
+        if (
+          typeof data.cleanSlateEpoch === 'number' &&
+          Number.isSafeInteger(data.cleanSlateEpoch) &&
+          data.cleanSlateEpoch > 0
+        ) {
+          if (this.terapkanCleanSlateLokal(data.cleanSlateEpoch, true)) {
+            changed.push('all');
+          }
         }
         for (const [key, entry] of Object.entries(data.entries || {})) {
           if (key === 'website_published' && entry.value) adaSnapshotServer = true;
@@ -1823,6 +1963,23 @@ export class AMSDatabaseManager {
       const remoteEntries = data.entries || {};
       const previousVersions = { ...this.serverVersions };
       const remoteManifest = remoteEntries[KUNCI_MANIFEST_DATA]?.value as Partial<ManifestAsalData> | undefined;
+      if (
+        typeof remoteManifest?.cleanSlateEpoch === 'number' &&
+        Number.isSafeInteger(remoteManifest.cleanSlateEpoch) &&
+        remoteManifest.cleanSlateEpoch > 0
+      ) {
+        if (this.terapkanCleanSlateLokal(remoteManifest.cleanSlateEpoch, false)) {
+          knownKeys.clear();
+          if (typeof localStorage !== 'undefined') {
+            for (let i = 0; i < localStorage.length; i++) {
+              const sk = localStorage.key(i);
+              if (sk?.startsWith(STORAGE_PREFIX) && sk !== KUNCI_SESI_AUTH && sk !== KUNCI_PENDING_MEDIA) {
+                knownKeys.add(sk.slice(STORAGE_PREFIX.length));
+              }
+            }
+          }
+        }
+      }
       const remotePurged = Boolean(remoteManifest?.dummyDihapus);
       if (remotePurged && !this.getManifestData().dummyDihapus && this.hasPendingOfflineChanges()) {
         this.tahanSinkronisasi(
@@ -1998,6 +2155,7 @@ export class AMSDatabaseManager {
             value?: unknown;
             version?: number;
             revision?: number;
+            cleanSlateEpoch?: number;
             sourceClientId?: string | null;
             entries?: Record<string, { value: unknown; version: number }>;
             deleted?: string[];
@@ -2130,6 +2288,21 @@ export class AMSDatabaseManager {
             }
             this.emitRemoteUpdate(['all'], 'reset');
             void this.syncFromServer(false);
+            return;
+          }
+
+          if (msg.type === 'sync:clean-slate') {
+            if (typeof msg.revision === 'number') {
+              this.serverRevision = Math.max(this.serverRevision, msg.revision);
+            }
+            const epoch = typeof msg.cleanSlateEpoch === 'number' && Number.isSafeInteger(msg.cleanSlateEpoch)
+              ? msg.cleanSlateEpoch
+              : Date.now();
+            this.terapkanCleanSlateLokal(epoch, true);
+            this.emitRemoteUpdate(['all'], 'clean-slate');
+            if (msg.sourceClientId !== this.clientTabId) {
+              void this.syncFromServer(false);
+            }
             return;
           }
 
@@ -2338,26 +2511,35 @@ export class AMSDatabaseManager {
     }
   }
 
+  private harusTanpaBenihAwal(key: string, manifest: ManifestAsalData): boolean {
+    if (IS_BROWSER_APP_RUNTIME || manifest.semuaNonIntiDihapus) return true;
+    const def = PETA_KATALOG_KOLEKSI.get(key);
+    return Boolean(manifest.dummyDihapus && def?.kategori === 'operasional');
+  }
+
   private getCollection<T>(key: string, initial: T[]): T[] {
     try {
       if (typeof localStorage === 'undefined') {
         const manifest = this.getManifestData();
-        const def = PETA_KATALOG_KOLEKSI.get(key);
-        if (manifest.dummyDihapus && def?.kategori === 'operasional') return [];
+        if (this.harusTanpaBenihAwal(key, manifest)) return [];
         return initial;
       }
       const stored = localStorage.getItem(STORAGE_PREFIX + key);
       if (!stored) {
         if (this.pendingSyncKeys.has(key)) return [];
         const manifest = this.getManifestData();
-        const def = PETA_KATALOG_KOLEKSI.get(key);
-        const seedAwal = manifest.dummyDihapus && def?.kategori === 'operasional' ? ([] as T[]) : initial;
-        localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(seedAwal));
-        return seedAwal;
+        if (this.harusTanpaBenihAwal(key, manifest)) {
+          if (!IS_BROWSER_APP_RUNTIME && manifest.dummyDihapus && !manifest.semuaNonIntiDihapus) {
+            localStorage.setItem(STORAGE_PREFIX + key, '[]');
+          }
+          return [];
+        }
+        localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(initial));
+        return initial;
       }
       return JSON.parse(stored);
     } catch {
-      return initial;
+      return IS_BROWSER_APP_RUNTIME ? [] : initial;
     }
   }
 
@@ -2481,7 +2663,7 @@ export class AMSDatabaseManager {
     let items: AuditInternalIso13485[];
     if (sudahTersimpan) {
       items = this.getCollection<AuditInternalIso13485>('audit_internal_iso', []);
-    } else if (manifest.dummyDihapus) {
+    } else if (manifest.dummyDihapus || manifest.semuaNonIntiDihapus || IS_BROWSER_APP_RUNTIME) {
       items = this.getCollection<AuditInternalIso13485>('audit_internal_iso', []);
     } else {
       const defaultAudits: AuditInternalIso13485[] = [
@@ -4720,7 +4902,10 @@ export class AMSDatabaseManager {
   public getReferensiKodeAkun(): ReferensiKodeAkun[] {
     try {
       const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(STORAGE_PREFIX + 'keuangan_referensi_akun');
-      if (stored === null) return INITIAL_REFERENSI_KODE_AKUN.map((item) => ({ ...item }));
+      if (stored === null) {
+        if (IS_BROWSER_APP_RUNTIME || this.getManifestData().semuaNonIntiDihapus) return [];
+        return INITIAL_REFERENSI_KODE_AKUN.map((item) => ({ ...item }));
+      }
       const value: unknown = JSON.parse(stored);
       if (!Array.isArray(value)) throw new Error('Data referensi akun bukan daftar.');
       validasiReferensiKodeAkun(value);
@@ -4768,6 +4953,9 @@ export class AMSDatabaseManager {
 
   public getCoA(): AkunCoA[] {
     const current = this.getCollection<AkunCoA>('keuangan_coa', INITIAL_COA);
+    if (current.length === 0 && (IS_BROWSER_APP_RUNTIME || this.getManifestData().semuaNonIntiDihapus)) {
+      return [];
+    }
     const akunPromosiFoc = INITIAL_COA.find((akun) => akun.kode === KODE_AKUN.BEBAN_PROMOSI_FOC);
     if (akunPromosiFoc && !current.some((akun) => akun.kode === akunPromosiFoc.kode)) {
       const migrated = [...current, akunPromosiFoc];
@@ -6172,6 +6360,52 @@ export class AMSDatabaseManager {
     if (typeof window !== 'undefined') {
       window.location.reload();
     }
+  }
+
+  public async purgeAllNonPreservedData(): Promise<{
+    ok: boolean;
+    revision: number;
+    cleanSlateEpoch: number;
+    deletedCount: number;
+    pesan: string;
+  }> {
+    const token = this.getAuthTokenFromStorage();
+    if (!token) {
+      throw new Error('Penghapusan dibatalkan karena sesi otorisasi server tidak tersedia.');
+    }
+    if (typeof fetch !== 'function') {
+      throw new Error('Penghapusan dibatalkan karena koneksi server tidak tersedia.');
+    }
+    await this.syncFromServer(false);
+    const response = await fetch('/api/sync/purge-non-preserved', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ expectedRevision: this.serverRevision, clientId: this.clientTabId })
+    });
+    const payload = await response.json().catch(() => null) as {
+      ok?: boolean;
+      pesan?: string;
+      revision?: number;
+      cleanSlateEpoch?: number;
+      deletedCount?: number;
+    } | null;
+    if (!response.ok || !payload?.ok || typeof payload.revision !== 'number' || typeof payload.cleanSlateEpoch !== 'number') {
+      throw new Error(payload?.pesan || 'Penghapusan data non-inti ditolak oleh server.');
+    }
+    this.serverRevision = payload.revision;
+    this.terapkanCleanSlateLokal(payload.cleanSlateEpoch, true);
+    await this.syncFromServer(false);
+    return {
+      ok: true,
+      revision: payload.revision,
+      cleanSlateEpoch: payload.cleanSlateEpoch,
+      deletedCount: payload.deletedCount ?? 0,
+      pesan: `Seluruh data non-inti (${payload.deletedCount ?? 0} koleksi) berhasil dihapus bersih; Akun, Product Catalog, dan CMS Website dipertahankan.`
+    };
   }
 }
 

@@ -382,6 +382,45 @@ export class ServerCustomerStore {
     if (action) audit('committed');
   }
 
+  public clearNonAccountData(): { customersPreserved: number; sessionsPreserved: number } {
+    this.pendingAuditArchive.clear();
+    this.archivedAuditEvents.clear();
+    if (fs.existsSync(this.auditFile)) {
+      fs.unlinkSync(this.auditFile);
+    }
+    if (fs.existsSync(this.auditArchiveDir)) {
+      for (const filename of fs.readdirSync(this.auditArchiveDir)) {
+        if (/^(\d{4}-(?:0[1-9]|1[0-2]))\.jsonl$/.test(filename)) {
+          fs.unlinkSync(path.join(this.auditArchiveDir, filename));
+        }
+      }
+    }
+    const next: CustomerDatabase = {
+      version: 2,
+      revision: this.data.revision + 1,
+      customers: this.data.customers,
+      sessions: this.data.sessions,
+      carts: [],
+      addresses: [],
+      orders: [],
+      notificationReads: []
+    };
+    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+    const temp = `${this.file}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
+      fs.renameSync(temp, this.file);
+    } catch (error) {
+      try { fs.unlinkSync(temp); } catch { /* ignore */ }
+      throw error;
+    }
+    this.data = next;
+    return {
+      customersPreserved: next.customers.length,
+      sessionsPreserved: next.sessions.length
+    };
+  }
+
   private publicAccount(customer: CustomerRecord): CustomerAccount {
     const { firebaseUid: _uid, pelangganId: _pelangganId, developerUserId: _developer, privacyVersion: _version, privacyAcceptedAt: _accepted, ...account } = customer;
     return structuredClone(account);

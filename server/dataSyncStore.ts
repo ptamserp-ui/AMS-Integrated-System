@@ -159,7 +159,7 @@ const DECIDED_LEAVE_FIELDS = [
 
 export function canReadSyncKey(role: RoleDefinition, key: string, employeeId?: string): boolean {
   if (isLegacyRbacSyncKey(key)) return false;
-  if (PUBLIC_SYNC_KEYS.has(key)) return true;
+  if (PUBLIC_SYNC_KEYS.has(key) || key === 'sistem_data_manifest') return true;
   if (role.id === 'developer_it_support') return true;
   if (key === 'purchase_order' || key === 'pemasok') {
     return ['purchasing-procurement', 'sales-marketing', 'gudang-logistik'].some(
@@ -187,6 +187,25 @@ export function filterSyncValueForRole(
   employeeId?: string
 ): unknown {
   if (!canReadSyncKey(role, key, employeeId)) return undefined;
+  if (key === 'sistem_data_manifest' && value && typeof value === 'object' && !Array.isArray(value)) {
+    if (role.id === 'developer_it_support' || role.permissions['it-traceability']?.includes('view')) {
+      return value;
+    }
+    const m = value as Record<string, unknown>;
+    return {
+      versi: typeof m.versi === 'number' ? m.versi : 1,
+      dummyDihapus: Boolean(m.dummyDihapus),
+      ...(m.semuaNonIntiDihapus ? { semuaNonIntiDihapus: true } : {}),
+      ...(typeof m.cleanSlateEpoch === 'number' && Number.isSafeInteger(m.cleanSlateEpoch) && m.cleanSlateEpoch > 0
+        ? { cleanSlateEpoch: m.cleanSlateEpoch }
+        : {}),
+      dummyDihapusPada: typeof m.dummyDihapusPada === 'string' ? m.dummyDihapusPada : null,
+      dummyDihapusOleh: null,
+      userEditedIds: {},
+      deletedSeedIds: {},
+      seededAuditIds: []
+    };
+  }
   if (!isHrisPersonalSyncKey(key) || HRIS_ALL_RECORDS_ROLE_IDS.has(role.id) || role.id === 'developer_it_support') {
     return value;
   }
@@ -636,14 +655,32 @@ export class ServerDataSyncStore {
     return { contentType: cocok[1].toLowerCase(), bytes };
   }
 
-  public getPublicState(): { revision: number; entries: Record<string, SyncEntry> } {
+  public getCleanSlateEpoch(): number {
+    const manifest = this.state.entries.sistem_data_manifest?.value;
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return 0;
+    const epoch = (manifest as { cleanSlateEpoch?: unknown }).cleanSlateEpoch;
+    return typeof epoch === 'number' && Number.isSafeInteger(epoch) && epoch > 0 ? epoch : 0;
+  }
+
+  public isCleanSlateActive(): boolean {
+    const manifest = this.state.entries.sistem_data_manifest?.value;
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return false;
+    return Boolean((manifest as { semuaNonIntiDihapus?: unknown }).semuaNonIntiDihapus);
+  }
+
+  public getPublicState(): { revision: number; entries: Record<string, SyncEntry>; cleanSlateEpoch?: number } {
     const out: Record<string, SyncEntry> = {};
     for (const key of PUBLIC_SYNC_KEYS) {
       if (this.state.entries[key]) {
         out[key] = this.state.entries[key];
       }
     }
-    return { revision: this.state.revision, entries: out };
+    const cleanSlateEpoch = this.getCleanSlateEpoch();
+    return {
+      revision: this.state.revision,
+      entries: out,
+      ...(cleanSlateEpoch > 0 ? { cleanSlateEpoch } : {})
+    };
   }
 
   public getAllState(sinceVersionMap?: Record<string, number>): {
@@ -801,14 +838,71 @@ export class ServerDataSyncStore {
     return nextState.revision;
   }
 
+  public purgeAllNonPreserved(
+    actorUsername: string,
+    expectedRevision?: number
+  ): { deleted: string[]; kept: string[]; revision: number; cleanSlateEpoch: number } {
+    if (expectedRevision !== undefined && expectedRevision !== this.state.revision) {
+      throw new SyncRevisionConflictError(expectedRevision, this.state.revision);
+    }
+    const now = new Date().toISOString();
+    const cleanSlateEpoch = Math.max(Date.now(), this.getCleanSlateEpoch() + 1);
+    const keyVersions = { ...this.state.keyVersions };
+    const entries: Record<string, SyncEntry> = {};
+    const deleted: string[] = [];
+    const kept: string[] = [];
+
+    for (const [key, entry] of Object.entries(this.state.entries)) {
+      if (key === 'sistem_data_manifest') continue;
+      if (isProtectedCatalogOrWebsiteKey(key)) {
+        entries[key] = entry;
+        kept.push(key);
+      } else {
+        keyVersions[key] = (keyVersions[key] ?? entry.version) + 1;
+        deleted.push(key);
+      }
+    }
+
+    const manifestVersion = (keyVersions.sistem_data_manifest ?? this.state.entries.sistem_data_manifest?.version ?? 0) + 1;
+    keyVersions.sistem_data_manifest = manifestVersion;
+    entries.sistem_data_manifest = {
+      value: {
+        versi: 1,
+        dummyDihapus: true,
+        semuaNonIntiDihapus: true,
+        cleanSlateEpoch,
+        dummyDihapusPada: now,
+        dummyDihapusOleh: actorUsername,
+        userEditedIds: {},
+        deletedSeedIds: {},
+        seededAuditIds: []
+      },
+      version: manifestVersion,
+      updatedAt: now,
+      updatedBy: actorUsername
+    };
+
+    const nextState: AppStateDatabase = {
+      ...this.state,
+      entries,
+      keyVersions,
+      revision: this.state.revision + 1
+    };
+    this.persist(nextState);
+    this.state = nextState;
+    return { deleted, kept, revision: nextState.revision, cleanSlateEpoch };
+  }
+
   public hydrateFromCloud(
     cloudEntries: Record<string, { value: unknown; version?: number; updatedAt?: string; updatedBy?: string }>
   ): { appliedKeys: string[]; revision: number } {
     const appliedKeys: string[] = [];
     const entries = { ...this.state.entries };
     const keyVersions = { ...this.state.keyVersions };
+    const cleanSlate = this.isCleanSlateActive();
     for (const [key, item] of Object.entries(cloudEntries)) {
       if (!isValidSyncKey(key) || isLegacyRbacSyncKey(key) || !item || item.value === undefined) continue;
+      if (cleanSlate && !isProtectedCatalogOrWebsiteKey(key)) continue;
       const existing = entries[key];
       if ((key === 'purchase_order' || key === 'gudang_penerimaan') && existing) continue;
       if (key === KUNCI_RFQ_WEBSITE) {

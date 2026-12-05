@@ -1843,7 +1843,7 @@ async function startServer() {
     if (key === 'gudang_penerimaan') {
       const error = validasiPenerimaanPO(
         dataSyncStore.getEntry(key)?.value, valueToSave, dataSyncStore.getEntry('purchase_order')?.value,
-        req.auth!.role.id, Boolean(req.auth!.user.isHiddenDeveloper)
+        req.auth!.role.id, Boolean(req.auth!.user.isHiddenDeveloper), !dataSyncStore.isCleanSlateActive()
       );
       if (error) return res.status(400).json({ error: 'INVALID_INBOUND', pesan: error });
     }
@@ -2100,7 +2100,8 @@ async function startServer() {
     if (Object.hasOwn(sanitizedUpdates, 'gudang_penerimaan')) {
       const error = validasiPenerimaanPO(
         dataSyncStore.getEntry('gudang_penerimaan')?.value, sanitizedUpdates.gudang_penerimaan,
-        dataSyncStore.getEntry('purchase_order')?.value, req.auth!.role.id, Boolean(req.auth!.user.isHiddenDeveloper)
+        dataSyncStore.getEntry('purchase_order')?.value, req.auth!.role.id, Boolean(req.auth!.user.isHiddenDeveloper),
+        !dataSyncStore.isCleanSlateActive()
       );
       if (error) return res.status(400).json({ error: 'INVALID_INBOUND', pesan: error });
     }
@@ -2402,6 +2403,69 @@ async function startServer() {
       detail: 'Reset seluruh state sinkronisasi server ke bawaan awal.'
     });
     res.json({ ok: true, revision });
+  }));
+
+  app.post('/api/sync/purge-non-preserved', requirePermission('rbac-admin', 'delete'), asyncHandler(async (req, res) => {
+    if (!req.auth!.user.isHiddenDeveloper && req.auth!.role.id !== 'developer_it_support') {
+      return res.status(403).json({
+        error: 'FORBIDDEN',
+        pesan: 'Penghapusan penuh hanya diizinkan untuk akun Developer.'
+      });
+    }
+    const restrictedHrisKey = Object.keys(dataSyncStore.getAllState().entries)
+      .find((key) => isHrisPersonalSyncKey(key) && !canDeleteSyncKey(req.auth!.role, key));
+    if (restrictedHrisKey && !req.auth!.user.isHiddenDeveloper) {
+      return res.status(403).json({
+        error: 'FORBIDDEN',
+        pesan: 'Penghapusan penuh ditolak karena peran Anda tidak memiliki izin menghapus seluruh data HRIS.'
+      });
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as { expectedRevision?: unknown; clientId?: unknown }
+      : {};
+    if (!Object.hasOwn(body, 'expectedRevision')) {
+      return res.status(428).json({
+        error: 'SYNC_REVISION_REQUIRED',
+        pesan: 'Penghapusan penuh wajib menyertakan revisi state yang terakhir dibaca.'
+      });
+    }
+    if (typeof body.expectedRevision !== 'number' || !Number.isSafeInteger(body.expectedRevision) || body.expectedRevision < 0) {
+      return res.status(400).json({
+        error: 'INVALID_SYNC_REVISION',
+        pesan: 'Revisi state harus berupa bilangan bulat nonnegatif.'
+      });
+    }
+    let result: Awaited<ReturnType<typeof dataSyncStore.purgeAllNonPreserved>>;
+    try {
+      result = await dataSyncStore.purgeAllNonPreserved(req.auth!.user.username, body.expectedRevision);
+    } catch (error) {
+      if (error instanceof SyncRevisionConflictError) return sendSyncRevisionConflict(res, error);
+      console.error('[sync] Penghapusan data non-inti gagal.', error);
+      return res.status(503).json({
+        error: 'SYNC_CLEAN_SLATE_FAILED',
+        pesan: 'Penghapusan data belum dapat dipastikan tersimpan. Periksa state server sebelum mencoba kembali.'
+      });
+    }
+    rbacStore.clearAuditHistory();
+    customerStore?.clearNonAccountData();
+    const sourceClientId = typeof body.clientId === 'string' ? body.clientId : null;
+    notifyExecutiveChange();
+    broadcastMessage(
+      {
+        type: 'sync:clean-slate',
+        revision: result.revision,
+        cleanSlateEpoch: result.cleanSlateEpoch,
+        sourceClientId
+      },
+      true
+    );
+    res.json({
+      ok: true,
+      revision: result.revision,
+      cleanSlateEpoch: result.cleanSlateEpoch,
+      deletedCount: result.deleted.length,
+      keptKeys: result.kept
+    });
   }));
 
   app.get('/api/system/deployment-guides', requirePermission('it-traceability', 'view'), (_req, res) => {

@@ -704,6 +704,26 @@ export class ServerRbacStore {
     }
   }
 
+  public clearAuditHistory(): number {
+    const removed = this.state.auditLogs.length + this.archivedAuditIds.size;
+    this.pendingAuditArchive.clear();
+    this.persistedAuditIds.clear();
+    this.archivedAuditIds.clear();
+    if (fs.existsSync(this.auditArchiveDir)) {
+      for (const filename of fs.readdirSync(this.auditArchiveDir)) {
+        if (/^(\d{4}-(?:0[1-9]|1[0-2]))\.jsonl$/.test(filename)) {
+          fs.unlinkSync(path.join(this.auditArchiveDir, filename));
+        }
+      }
+    }
+    this.state = {
+      ...this.state,
+      auditLogs: []
+    };
+    this.persistState(this.state);
+    return removed;
+  }
+
   private loadAuditArchiveIndex(): void {
     fs.mkdirSync(this.auditArchiveDir, { recursive: true, mode: 0o700 });
     fs.chmodSync(this.auditArchiveDir, 0o700);

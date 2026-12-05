@@ -770,4 +770,41 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     const afterReset = await request<SyncState>('/api/sync/state', 'GET', developerToken);
     expect(afterReset.body.entries.sales_reset_conflict_probe).toBeUndefined();
   });
+
+  it('purge-non-preserved menghapus seluruh koleksi non-inti termasuk PO/penerimaan/audit dan mempertahankan akun, katalog, serta CMS', async () => {
+    expect((await request('/api/sync/keys/product_catalog', 'PUT', developerToken, {
+      value: [{ id: 'prod-1', nama: 'Produk Inti', varianSku: [] }]
+    })).status).toBe(200);
+    expect((await request('/api/sync/keys/website_draft', 'PUT', developerToken, {
+      value: { isPublished: false, produk: { item: [] } }
+    })).status).toBe(200);
+    expect((await request('/api/sync/keys/sales_prospek', 'PUT', developerToken, {
+      value: [{ id: 'PRS-HAPUS' }]
+    })).status).toBe(200);
+
+    expect((await request('/api/sync/purge-non-preserved', 'POST', pjtToken, { expectedRevision: 0 })).status).toBe(403);
+    expect((await request('/api/sync/purge-non-preserved', 'POST', developerToken, {})).status).toBe(428);
+
+    const before = await request<SyncState>('/api/sync/state', 'GET', developerToken);
+    const purged = await request<{ ok: boolean; revision: number; cleanSlateEpoch: number; keptKeys: string[] }>(
+      '/api/sync/purge-non-preserved',
+      'POST',
+      developerToken,
+      { expectedRevision: before.body.revision }
+    );
+    expect(purged.status).toBe(200);
+    expect(purged.body.ok).toBe(true);
+    expect(purged.body.cleanSlateEpoch).toBeGreaterThan(0);
+    expect(purged.body.keptKeys).toEqual(expect.arrayContaining(['product_catalog', 'website_draft']));
+
+    const after = await request<SyncState>('/api/sync/state', 'GET', developerToken);
+    expect(after.body.entries.product_catalog?.value).toEqual([{ id: 'prod-1', nama: 'Produk Inti', varianSku: [] }]);
+    expect(after.body.entries.website_draft?.value).toEqual({ isPublished: false, produk: { item: [] } });
+    expect(after.body.entries.sales_prospek).toBeUndefined();
+    expect(after.body.entries.purchase_order).toBeUndefined();
+    expect(after.body.entries.gudang_penerimaan).toBeUndefined();
+
+    const pubSettings = await request<{ cleanSlateEpoch?: number }>('/api/sync/public-settings', 'GET');
+    expect(pubSettings.body.cleanSlateEpoch).toBe(purged.body.cleanSlateEpoch);
+  });
 });

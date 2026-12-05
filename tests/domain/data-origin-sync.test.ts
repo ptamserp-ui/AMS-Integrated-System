@@ -37,9 +37,11 @@ import {
   canReadSyncKey,
   canDeleteSyncKey,
   canWriteSyncKey,
+  filterSyncValueForRole,
   isLegacyRbacSyncKey,
   mapSyncKeyToResource
 } from '../../server/dataSyncStore';
+import { purgeDirectoryNonPreserved } from '../../scripts/purge-non-preserved-data';
 
 class MemoryStorage implements Storage {
   private store = new Map<string, string>();
@@ -1101,5 +1103,140 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     expect(canDeleteSyncKey(fullAccessRole, 'rb_role')).toBe(false);
     expect(() => store.setBatch({ rb_akun: [] }, [], 'admin')).toThrow(/no longer supported/);
     expect(store.hydrateFromCloud({ rb_role: legacyEntry }).appliedKeys).toEqual([]);
+  });
+
+  it('purgeAllNonPreserved dan terapkanCleanSlateLokal menghapus seluruh data non-inti serta menahan benih muncul kembali', async () => {
+    const dir = createTempDir();
+    const store = new ServerDataSyncStore(dir);
+    store.setBatch(
+      {
+        product_catalog: [
+          { id: 'ams-daftar-harga-v6-1', sumberId: 'daftar-harga-ams-v6:1', nama: 'Produk Asli' },
+          { id: 'produk-NIE-001', sumberId: 'NIE-001', nama: 'Dummy NIE' }
+        ],
+        catalog_settings_v1: { judulKatalog: 'Katalog AMS' },
+        website_draft: { isPublished: false, produk: { item: [{ id: 'ams-daftar-harga-v6-1', isActive: true }, { id: 'produk-NIE-001', isActive: true }] } },
+        website_published: { isPublished: true, produk: { item: [{ id: 'ams-daftar-harga-v6-1', isActive: true }, { id: 'produk-NIE-001', isActive: true }] } },
+        purchase_order: [{ id: 'PO-1' }],
+        pemasok: [{ id: 'SUP-1' }],
+        gudang_penerimaan: [{ id: 'TRM-1' }],
+        keuangan_jurnal: [{ id: 'JRN-1' }],
+        transaksi: [{ id: 'TRX-1' }],
+        sales_prospek: [{ id: 'PRS-1' }],
+        hris_karyawan: [{ id: 'EMP-1' }],
+        dokumen_internal_v1: [{ id: 'DOC-1' }],
+        audit_trail: [{ id: 'LOG-1' }]
+      },
+      [],
+      'admin'
+    );
+
+    const summary = await purgeDirectoryNonPreserved({
+      dataDir: dir,
+      actor: 'operator-uji',
+      expectedProducts: 1,
+      stripNieSeed: true
+    });
+    expect(summary.productCount).toBe(1);
+    expect(summary.keptKeys).toEqual(['catalog_settings_v1', 'product_catalog', 'website_draft', 'website_published']);
+
+    const reloaded = new ServerDataSyncStore(dir);
+    expect(reloaded.isCleanSlateActive()).toBe(true);
+    expect(reloaded.getCleanSlateEpoch()).toBe(summary.cleanSlateEpoch);
+    expect(reloaded.getPublicState().cleanSlateEpoch).toBe(summary.cleanSlateEpoch);
+    expect(Object.keys(reloaded.getAllState().entries).sort()).toEqual([
+      'catalog_settings_v1',
+      'product_catalog',
+      'sistem_data_manifest',
+      'website_draft',
+      'website_published'
+    ]);
+    expect(reloaded.getEntry('product_catalog')?.value).toEqual([
+      expect.objectContaining({ id: 'ams-daftar-harga-v6-1' })
+    ]);
+
+    // Hydrate cloud tidak boleh mengembalikan data non-inti setelah clean-slate aktif
+    const hydrated = reloaded.hydrateFromCloud({
+      sales_prospek: { value: [{ id: 'PRS-LAMA' }], version: 99, updatedAt: '2099-01-01T00:00:00.000Z' },
+      keuangan_jurnal: { value: [{ id: 'JRN-LAMA' }], version: 99, updatedAt: '2099-01-01T00:00:00.000Z' }
+    });
+    expect(hydrated.appliedKeys).toEqual([]);
+    expect(reloaded.getEntry('sales_prospek')).toBeUndefined();
+
+    // Peran tanpa it-traceability tetap dapat membaca flag clean-slate tanpa membocorkan pelaku
+    const salesRole: RoleDefinition = {
+      id: 'sales_medrep',
+      name: 'Sales MedRep',
+      description: '',
+      isSystem: true,
+      permissions: { 'sales-marketing': ['view'] },
+      updatedAt: '2026-12-05T00:00:00.000Z'
+    };
+    expect(canReadSyncKey(salesRole, 'sistem_data_manifest')).toBe(true);
+    const filteredManifest = filterSyncValueForRole(
+      salesRole,
+      'sistem_data_manifest',
+      reloaded.getEntry('sistem_data_manifest')?.value
+    ) as Record<string, unknown>;
+    expect(filteredManifest).toMatchObject({
+      dummyDihapus: true,
+      semuaNonIntiDihapus: true,
+      cleanSlateEpoch: summary.cleanSlateEpoch,
+      dummyDihapusOleh: null
+    });
+
+    // Pembersihan cache browser lokal
+    const originalLocalStorage = globalThis.localStorage;
+    const mem = new MemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', { value: mem, configurable: true, writable: true });
+    try {
+      mem.setItem('ams_alkes_sesi_login_v2', '{"token":"tetap-aktif"}');
+      mem.setItem('ams_alkes_product_catalog', JSON.stringify([
+        { id: 'ams-daftar-harga-v6-1', nama: 'Produk Asli' },
+        { id: 'produk-NIE-002', sumberId: 'NIE-002', nama: 'Dummy NIE 2' }
+      ]));
+      mem.setItem('ams_alkes_website_draft', JSON.stringify({
+        produk: { item: [{ id: 'ams-daftar-harga-v6-1' }, { id: 'produk-NIE-002' }] }
+      }));
+      mem.setItem('ams_alkes_stok_gudang', JSON.stringify(INITIAL_STOK_GUDANG));
+      mem.setItem('ams_alkes_purchase_order', '[{"id":"PO-DUMMY"}]');
+      mem.setItem('ams_alkes_keuangan_coa', JSON.stringify(INITIAL_COA));
+      mem.setItem('ams_alkes_dokumen_internal_v1', '[{"id":"DOC-DUMMY"}]');
+      mem.setItem('ams_quotation_history', '[{"id":"LEGACY-Q"}]');
+      mem.setItem('__ams_pending_sync_v2', '{"version":2,"entries":{"stok_gudang":{"expectedVersion":0,"conflicted":false}}}');
+      mem.setItem('__ams_sync_reset_hold_v1', 'tahan lama');
+
+      expect(db.terapkanCleanSlateLokal(summary.cleanSlateEpoch)).toBe(true);
+      expect(db.terapkanCleanSlateLokal(summary.cleanSlateEpoch)).toBe(false);
+      expect(mem.getItem('ams_alkes_sesi_login_v2')).toBe('{"token":"tetap-aktif"}');
+      expect(JSON.parse(mem.getItem('ams_alkes_product_catalog')!)).toEqual([
+        { id: 'ams-daftar-harga-v6-1', nama: 'Produk Asli' }
+      ]);
+      expect(JSON.parse(mem.getItem('ams_alkes_website_draft')!).produk.item).toEqual([
+        { id: 'ams-daftar-harga-v6-1' }
+      ]);
+      expect(mem.getItem('ams_alkes_stok_gudang')).toBeNull();
+      expect(mem.getItem('ams_alkes_purchase_order')).toBeNull();
+      expect(mem.getItem('ams_alkes_dokumen_internal_v1')).toBeNull();
+      expect(mem.getItem('ams_quotation_history')).toBeNull();
+      expect(mem.getItem('__ams_pending_sync_v2')).toBeNull();
+      expect(mem.getItem('__ams_sync_reset_hold_v1')).toBeNull();
+
+      // Seluruh pembacaan koleksi kembali kosong tanpa menanam benih dummy
+      expect(db.getStokGudang()).toEqual([]);
+      expect(db.getPurchaseOrder()).toEqual([]);
+      expect(db.getPemasok()).toEqual([]);
+      expect(db.getTerimaBarang()).toEqual([]);
+      expect(db.getKaryawanHRIS()).toEqual([]);
+      expect(db.getCoA()).toEqual([]);
+      expect(db.getReferensiKodeAkun()).toEqual([]);
+      expect(db.getPeriodeBuku()).toEqual([]);
+      expect(db.getTetapanPajak()).toEqual([]);
+      expect(db.getAuditInternal()).toEqual([]);
+      expect(db.getAuditTrail()).toEqual([]);
+    } finally {
+      if (originalLocalStorage === undefined) Reflect.deleteProperty(globalThis, 'localStorage');
+      else Object.defineProperty(globalThis, 'localStorage', { value: originalLocalStorage, configurable: true, writable: true });
+    }
   });
 });

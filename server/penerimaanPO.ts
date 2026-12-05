@@ -6,7 +6,7 @@ const manifestDefault = buatManifestDefault();
 
 export function validasiPenerimaanPO(
   current: unknown, requested: unknown, purchaseOrders: unknown,
-  roleId: string, isHiddenDeveloper: boolean
+  roleId: string, isHiddenDeveloper: boolean, allowInitialSeed = true
 ): string | undefined {
   if ((current !== undefined && !Array.isArray(current)) || !Array.isArray(requested)) {
     return 'Data penerimaan harus berupa daftar.';
@@ -46,7 +46,7 @@ export function validasiPenerimaanPO(
   const riwayat = [...lama.values()];
   for (const [id, dokumen] of baru) {
     if (lama.has(id)) continue;
-    if (current === undefined && tentukanAsalRekaman('gudang_penerimaan', dokumen, manifestDefault) === 'dummy') {
+    if (allowInitialSeed && current === undefined && tentukanAsalRekaman('gudang_penerimaan', dokumen, manifestDefault) === 'dummy') {
       continue;
     }
     if (roleId !== 'kepala_gudang' && !isHiddenDeveloper) return 'Hanya Kepala Gudang dapat mencatat penerimaan baru.';

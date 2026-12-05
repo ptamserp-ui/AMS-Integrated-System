@@ -91,6 +91,8 @@ export interface DefinisiKoleksiData {
 export interface ManifestAsalData {
   versi: number;
   dummyDihapus: boolean;
+  semuaNonIntiDihapus?: boolean;
+  cleanSlateEpoch?: number;
   dummyDihapusPada: string | null;
   dummyDihapusOleh: string | null;
   /** ID catatan seed yang pernah dimodifikasi oleh pengguna */
@@ -120,6 +122,10 @@ export function normalisasiManifest(raw: unknown): ManifestAsalData {
   return {
     versi: typeof obj.versi === 'number' ? obj.versi : 1,
     dummyDihapus: Boolean(obj.dummyDihapus),
+    ...(obj.semuaNonIntiDihapus ? { semuaNonIntiDihapus: true } : {}),
+    ...(typeof obj.cleanSlateEpoch === 'number' && Number.isSafeInteger(obj.cleanSlateEpoch) && obj.cleanSlateEpoch > 0
+      ? { cleanSlateEpoch: obj.cleanSlateEpoch }
+      : {}),
     dummyDihapusPada: typeof obj.dummyDihapusPada === 'string' ? obj.dummyDihapusPada : null,
     dummyDihapusOleh: typeof obj.dummyDihapusOleh === 'string' ? obj.dummyDihapusOleh : null,
     userEditedIds:
