@@ -8,6 +8,7 @@ export const SEMUA_ID_MODUL: ModuleNavId[] = [
   'teknisi-service',
   'produksi-cpakb',
   'purchasing-procurement',
+  'product-catalog',
   'sales-marketing',
   'hrd-pelatihan',
   'dokumen-internal',
@@ -16,7 +17,6 @@ export const SEMUA_ID_MODUL: ModuleNavId[] = [
 
 const MODUL_DIARSIPKAN: ReadonlySet<string> = new Set([
   'finance-akuntansi',
-  'product-catalog',
   'ra-pjt',
   'qa-mutu',
   'pms-vigilance'

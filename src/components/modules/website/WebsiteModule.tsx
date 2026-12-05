@@ -271,7 +271,7 @@ function EditorPemilihProduk({
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-bold text-blue-950">Pilih produk untuk dipublikasikan</h3>
             <p className="mt-1 text-xs leading-relaxed text-blue-900">
-              Produk dari data katalog bersama yang sudah tersedia muncul di daftar ini. Menu Product Catalog telah diarsipkan.
+              Produk dari Product Catalog di Operations yang sudah tersedia muncul di daftar ini.
               Centang produk yang ingin ditayangkan lalu klik <strong>Terbitkan</strong>.
             </p>
           </div>
@@ -888,7 +888,7 @@ export default function WebsiteModule({ currentRole, sesi }: PropsWebsite) {
         items={[
           'Draf tersimpan di perangkat dan masuk antrean sinkronisasi; periksa status untuk memastikan server menerimanya.',
           'Live Preview memakai draf aktif. Publikasi menunggu konfirmasi server; pembaruan realtime bergantung pada koneksi.',
-          'Data katalog bersama yang tersedia dapat dipilih untuk Website; menu Product Catalog telah diarsipkan.'
+          'Data Product Catalog di Operations dapat dipilih untuk Website.'
         ]}
       />
       {/* ================= STATUS KONTEN ================= */}

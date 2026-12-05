@@ -4,7 +4,9 @@
 
 Rancangan Phase 1 berdasarkan audit statis lokal 5 Desember 2026. Tidak membuktikan transaksi, integrasi provider, UAT, deployment atau kesiapan produksi. Implementasi harus menjaga website, CMS dan alur B2B permintaan penawaran yang sudah ada.
 
-**Progres Phase 2 dan 3, lokal:** snapshot terbit CMS diproyeksikan secara opt-in ke PostgreSQL melalui API katalog; harga jual numerik IDR yang diverifikasi di CMS tersedia untuk varian, filter dan sorting. Katalog RFQ tetap tersedia bila proyeksi dinonaktifkan. Keranjang guest terpisah dari RFQ menyimpan pilihan di perangkat dan memperoleh subtotal melalui validasi server. Kedua fase masih parsial: integrasi akun, sinkronisasi lintas perangkat/tab, promo, diskon, ongkir, checkout, SEO produk dan verifikasi PostgreSQL sesungguhnya belum selesai. Belum ada migrasi atau deployment VPS.
+**Progres Phase 2 dan 3, pemeriksaan lokal awal:** snapshot terbit CMS diproyeksikan secara opt-in ke PostgreSQL melalui API katalog; harga jual numerik IDR yang diverifikasi di CMS tersedia untuk varian, filter dan sorting. Katalog RFQ tetap tersedia bila proyeksi dinonaktifkan. Keranjang guest terpisah dari RFQ menyimpan pilihan di perangkat dan memperoleh subtotal melalui validasi server. Kedua fase masih parsial: integrasi akun, sinkronisasi lintas perangkat/tab, promo, diskon, ongkir, checkout dan SEO produk belum selesai. Pada saat pemeriksaan lokal awal, migrasi dan deployment VPS belum dilakukan.
+
+**Staging Linux, 5 Desember 2026:** operator membuat database PostgreSQL khusus proyeksi katalog, menerapkan migrasi 008 dan mengaktifkan proyeksi pada service `ams`. Pemeriksaan publik menunjukkan 114 produk pada versi snapshot 146 dan quote keranjang kosong berhasil; belum ada opsi dengan harga jual terverifikasi sehingga penambahan produk dan quote berisi item belum dapat diuji. PostgreSQL ini hanya proyeksi katalog, bukan migrasi koleksi sync, reservasi stok atau checkout. Rincian bukti dan pekerjaan terbuka ada di [evaluasi staging](./evaluasi-staging.md).
 
 **Progres Phase 4 dan 5, lokal:** CMS dapat menyimpan berat kemasan per unit dalam gram dan menandainya terverifikasi untuk SKU yang bersangkutan. Detail katalog menampilkan hanya berat terverifikasi dari varian yang dipilih. Ini baru data produk, bukan perhitungan berat paket akhir, ongkir, checkout, pesanan atau pembayaran. Adapter, form checkout, reservasi atomik, QRIS/VA, webhook, verifikasi pembayaran dan kedaluwarsa transaksi masih belum diimplementasikan.
 
@@ -23,7 +25,7 @@ Rancangan Phase 1 berdasarkan audit statis lokal 5 Desember 2026. Tidak membukti
 ## Kondisi existing
 
 - React, TypeScript, Vite, Tailwind dan PWA; Express menyediakan API, sync, autentikasi dan RBAC. Website berada di `/web`, Customer Portal di `/akun`, mobile di `/mobile`.
-- Website memiliki halaman company profile, katalog dengan pencarian, kategori, detail, varian dan keranjang permintaan penawaran (RFQ). CMS menerbitkan snapshot; menu Product Catalog yang diarsipkan tidak perlu diaktifkan kembali.
+- Website memiliki halaman company profile, katalog dengan pencarian, kategori, detail, varian dan keranjang permintaan penawaran (RFQ). CMS menerbitkan snapshot; Product Catalog tersedia di Operations dan perubahan master yang diterima server dapat menyelaraskan produk yang sudah diterbitkan.
 - Portal menyediakan akun, katalog, keranjang, alamat dan riwayat **permintaan penawaran**, bukan checkout berbayar. Harga dan pemenuhan dikonfirmasi Sales.
 - Sync default menggunakan file server dan cache/antrean browser. PostgreSQL runtime opt-in saat ini menyimpan snapshot sync, bukan database relasional transaksi e-commerce. Firebase digunakan sesuai konfigurasi.
 - Harga katalog masih dapat berupa teks; stok dan FEFO belum merupakan transaksi checkout server yang atomik. Adapter payment gateway dan agregator ongkir belum tersedia.

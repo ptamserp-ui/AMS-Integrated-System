@@ -90,7 +90,7 @@ export default function SalesModule({
           <strong className="text-slate-700">Internal Document</strong> bersama seluruh formulir terkendali CDAKB.
         </p>
         <p className="text-xs text-amber-800 mt-2 max-w-3xl leading-relaxed">
-          Product Catalog, RA/PJT, QA dan PMS diarsipkan. Purchasing tersedia di menu Operations.
+          RA/PJT, QA dan PMS diarsipkan. Product Catalog dan Purchasing tersedia di menu Operations.
         </p>
       </div>
 

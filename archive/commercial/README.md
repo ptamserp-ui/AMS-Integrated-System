@@ -1,13 +1,16 @@
 # Commercial — status arsip
 
-Menu Commercial, Product Catalog, Regulatory Affairs (RA/PJT), Quality Assurance
-(QA), dan PMS/Vigilance dinonaktifkan pada antarmuka. Sales & Marketing tetap
-aktif sebagai menu utama; Purchasing & Procurement kembali tersedia di Operations.
+Menu Commercial, Regulatory Affairs (RA/PJT), Quality Assurance (QA), dan
+PMS/Vigilance dinonaktifkan pada antarmuka. Sales & Marketing tetap aktif sebagai
+menu utama; Purchasing & Procurement dan Product Catalog tersedia di Operations
+sesuai izin masing-masing.
 
 Kode historis dan data bersama tidak dihapus. Katalog, izin edar, audit QC dan
 recall masih dipakai oleh modul aktif berdasarkan izin sinkronisasi yang ada;
 resource RBAC untuk data bersama tetap tersedia dan bukan akses ke layar modul
-yang diarsipkan. Sales dapat mengajukan PO dari forecasting dan Gudang dari
+yang diarsipkan. Perubahan master Product Catalog menggunakan antrean sync
+dan dapat memperbarui produk yang sudah diterbitkan di Website setelah server
+menerimanya; status lokal bukan konfirmasi server. Sales dapat mengajukan PO dari forecasting dan Gudang dari
 optimasi stok; Purchasing mengelola pemasok serta persetujuan dan status PO.
 Pengajuan memerlukan koneksi dan konfirmasi server, pemasok terkualifikasi yang
 sudah tersinkron, serta izin create pada modul sumber. Perubahan status memerlukan

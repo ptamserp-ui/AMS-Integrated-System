@@ -4,7 +4,7 @@ import { bolehAksesModul } from '../../utils/hakAkses';
 import { ALL_TABS, DIVISION_LABELS, type NavId } from './Navbar';
 
 const DIVISION_DESCRIPTIONS: Record<DivisionId, string> = {
-  operations: 'Gudang, purchasing, inspeksi mutu, produksi, serta layanan purnajual.',
+  operations: 'Gudang, purchasing, katalog produk, inspeksi mutu, produksi, serta layanan purnajual.',
   support: 'Sumber daya manusia, fasilitas umum, dan teknologi informasi.'
 };
 

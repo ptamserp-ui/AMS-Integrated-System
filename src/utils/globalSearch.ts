@@ -45,6 +45,7 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   { key: 'bets_produksi', label: 'Batch Manufacturing (BMR)', moduleId: 'produksi-cpakb', moduleLabel: 'Manufacturing (CPAKB)' },
   { key: 'pemasok', label: 'Pemasok Terkualifikasi', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement', purchasingTab: 'pemasok' },
   { key: 'purchase_order', label: 'Purchase Order (PO)', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement', purchasingTab: 'po' },
+  { key: 'product_catalog', label: 'Produk & SKU', moduleId: 'product-catalog', moduleLabel: 'Product Catalog & SKU' },
 
   // Commercial & Sales
   { key: 'penjualan', label: 'Sales Order (Penjualan)', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'order' },

@@ -38,6 +38,7 @@ const WarehouseModule = lazy(() => import('./components/modules/operations/Wareh
 const ServiceModule = lazy(() => import('./components/modules/operations/ServiceModule'));
 const ProductionModule = lazy(() => import('./components/modules/operations/ProductionModule'));
 const ProcurementModule = lazy(() => import('./components/modules/operations/ProcurementModule'));
+const ProductCatalogModule = lazy(() => import('./components/modules/commercial/ProductCatalogModule'));
 const SalesModule = lazy(() => import('./components/modules/commercial/SalesModule'));
 const HRDModule = lazy(() => import('./components/modules/supporting/HRDModule'));
 const ITModule = lazy(() => import('./components/modules/supporting/ITModule'));
@@ -280,7 +281,7 @@ function Dasbor({
     const unsub = db.subscribeRemoteUpdate((keys, reason) => {
       if (reason === 'hydrate-public') return;
       // Modul yang sudah mengelola state sinkronisasinya sendiri tidak perlu remount penuh
-      if (activeTab === 'website' || activeTab === 'it-traceability') return;
+      if (activeTab === 'website' || activeTab === 'it-traceability' || activeTab === 'product-catalog') return;
 
       const relevan = keys.some((k) => {
         if (k === 'all') return true;
@@ -471,6 +472,7 @@ function Dasbor({
             {activeTab === 'teknisi-service' && <ServiceModule />}
             {activeTab === 'produksi-cpakb' && <ProductionModule />}
             {activeTab === 'purchasing-procurement' && <ProcurementModule sesi={sesi} initialTab={purchasingTab} onTabChange={setPurchasingTab} />}
+            {activeTab === 'product-catalog' && <ProductCatalogModule currentRole={currentRole} sesi={sesi} />}
 
             {/* Sales & Marketing */}
             {activeTab === 'sales-marketing' && (

@@ -45,6 +45,25 @@ const SAMPLE_COLLECTIONS: Record<string, unknown[]> = {
 };
 
 describe('Pencarian teks global berbasis akses role (RBAC)', () => {
+  it('menemukan SKU di Product Catalog hanya untuk pengguna berizin', () => {
+    const collections = { product_catalog: [{ id: 'p1', nama: 'Produk Uji', varianSku: [{ kodeSKU: 'SKU-TEST-1' }] }] };
+    const allowed = executeRoleScopedSearch({
+      query: 'SKU-TEST-1', collections,
+      aksesAktif: { aksesPenuh: false, modulDiizinkan: ['product-catalog'] },
+      sesi: { permissions: { 'product-catalog': ['view'] } }
+    });
+    expect(allowed.results).toHaveLength(1);
+    expect(allowed.results[0]?.moduleId).toBe('product-catalog');
+
+    const denied = executeRoleScopedSearch({
+      query: 'SKU-TEST-1', collections,
+      aksesAktif: { aksesPenuh: false, modulDiizinkan: [] },
+      sesi: { permissions: {} }
+    });
+    expect(denied.results).toHaveLength(0);
+    expect(denied.hasRestrictedMatches).toBe(true);
+  });
+
   it('mengecualikan transaksi Finance yang diarsipkan meski pengguna memiliki akses penuh', () => {
     const hasil = executeRoleScopedSearch({
       query: 'Monitor',

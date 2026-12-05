@@ -100,15 +100,6 @@ export default function ProductCatalogModule({
   const loadedSnapshotRef = useRef<{ id: string; json: string } | null>(null);
 
   useEffect(() => {
-    if (!bisaUbah) return;
-    if (!db.hasProdukKatalogTersimpan() && db.getConnectionStatus().hasCompletedServerHydration) {
-      db.inisialisasiProdukKatalog();
-    } else if (!db.getConnectionStatus().isServerSyncActive) {
-      db.inisialisasiProdukKatalog();
-    }
-  }, [bisaUbah, tick]);
-
-  useEffect(() => {
     if (!pilihanId) {
       setDraf(null);
       loadedSnapshotRef.current = null;
@@ -151,6 +142,16 @@ export default function ProductCatalogModule({
       ...lama,
       varianSku: lama.varianSku.map((varian) => varian.id === id ? { ...varian, ...patch } : varian)
     } : lama);
+  };
+
+  const simpanKatalog = (produk: ProdukKatalog[]): boolean => {
+    try {
+      db.simpanProdukKatalog(produk);
+      return true;
+    } catch (error) {
+      setPesan({ nada: 'galat', teks: error instanceof Error ? error.message : 'Katalog gagal disimpan di perangkat.' });
+      return false;
+    }
   };
 
   const simpan = () => {
@@ -199,11 +200,11 @@ export default function ProductCatalogModule({
     const terbaru = sudahAda
       ? daftar.map((produk) => (produk.id === tersimpan.id ? tersimpan : produk))
       : [tersimpan, ...daftar];
-    db.simpanProdukKatalog(terbaru);
+    if (!simpanKatalog(terbaru)) return;
     loadedSnapshotRef.current = { id: tersimpan.id, json: JSON.stringify(tersimpan) };
     setPesan({
       nada: 'ok',
-      teks: 'Master produk dan SKU berhasil disimpan ke server dan otomatis muncul di CMS Website → Katalog Produk untuk dipilih & dipublish.'
+      teks: 'Master produk dan SKU disimpan di perangkat dan masuk antrean sinkronisasi. Periksa status server; perubahan produk yang sudah terbit dapat memengaruhi situs.'
     });
     setDraf(tersimpan);
     setPilihanId(tersimpan.id);
@@ -223,17 +224,17 @@ export default function ProductCatalogModule({
       setPesan({ nada: 'galat', teks: 'Tidak ada produk register izin edar baru untuk diimpor.' });
       return;
     }
-    db.simpanProdukKatalog([...tambahan, ...daftar]);
-    setPesan({ nada: 'ok', teks: `${tambahan.length} produk baru diimpor dari register izin edar & otomatis tersedia di CMS Website → Katalog Produk.` });
+    if (!simpanKatalog([...tambahan, ...daftar])) return;
+    setPesan({ nada: 'ok', teks: `${tambahan.length} produk masuk antrean sinkronisasi dari register izin edar. Periksa status server.` });
   };
 
   const hapusProduk = () => {
     if (!draf || !window.confirm(`Hapus produk "${draf.nama}" beserta seluruh SKU turunannya?`)) return;
-    db.simpanProdukKatalog(daftar.filter((produk) => produk.id !== draf.id));
+    if (!simpanKatalog(daftar.filter((produk) => produk.id !== draf.id))) return;
     setPilihanId(null);
     setDraf(null);
     loadedSnapshotRef.current = null;
-    setPesan({ nada: 'ok', teks: 'Produk dan seluruh SKU turunannya telah dihapus dari master & diselaraskan ke CMS Website.' });
+    setPesan({ nada: 'ok', teks: 'Penghapusan produk dan SKU disimpan di perangkat dan masuk antrean sinkronisasi. Periksa status server.' });
   };
 
   const tambahPeruntukan = () => {
@@ -247,7 +248,7 @@ export default function ProductCatalogModule({
     <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Commercial</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Operations</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">Product Catalog</h1>
           <p className="mt-1 max-w-3xl text-sm text-slate-600">
             Master pusat detail produk dan SKU. Stok serta status izin aktual tetap ditarik dari modul Gudang dan Regulatory Affairs.

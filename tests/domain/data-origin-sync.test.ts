@@ -409,6 +409,19 @@ describe('db.purgeDummyData() & db.pulihkanDataDummy() — isolasi localStorage 
     }
   });
 
+  it('melaporkan kegagalan penyimpanan lokal Product Catalog', () => {
+    const storage = vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('Penyimpanan penuh');
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(() => db.simpanProdukKatalog([])).toThrow('Penyimpanan penuh');
+    } finally {
+      storage.mockRestore();
+      log.mockRestore();
+    }
+  });
+
   it('membersihkan dummy sambil mempertahankan data user baru, editan user, master sistem, konfigurasi situs, & membangun ulang hash chain + kapasitas bin', async () => {
     // 1. Pastikan benih awal termuat
     expect(db.getIzinEdar().length).toBeGreaterThan(0);
@@ -910,14 +923,19 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     expect(canDeleteSyncKey(developerRole, 'keuangan_jurnal')).toBe(false);
   });
 
-  it('menempatkan Sales di menu utama dan menolak akses modul Commercial yang diarsipkan', () => {
+  it('menempatkan Product Catalog di Operations dan tetap menolak modul yang diarsipkan', () => {
     expect(DIVISION_ORDER).toEqual(['operations', 'support']);
     expect(MAIN_MENU).toContainEqual({ kind: 'tab', id: 'sales-marketing' });
     expect(ALL_TABS.find((tab) => tab.id === 'sales-marketing')?.group).toBeUndefined();
     expect(ALL_TABS.find((tab) => tab.id === 'purchasing-procurement')?.group).toBe('operations');
     expect(SEMUA_ID_MODUL).toContain('purchasing-procurement');
     expect(bolehAksesModulSesi({ permissions: { 'purchasing-procurement': ['view'] } }, 'purchasing-procurement')).toBe(true);
-    for (const id of ['product-catalog', 'ra-pjt', 'qa-mutu', 'pms-vigilance'] as const) {
+    expect(ALL_TABS.find((tab) => tab.id === 'product-catalog')?.group).toBe('operations');
+    expect(SEMUA_ID_MODUL).toContain('product-catalog');
+    expect(bolehAksesModulSesi({ permissions: { 'product-catalog': ['view'] } }, 'product-catalog')).toBe(true);
+    expect(bolehAksesModulSesi({ permissions: {} }, 'product-catalog')).toBe(false);
+    expect(bolehAksesModulUi('product-catalog', { aksesPenuh: false, modulDiizinkan: [] })).toBe(false);
+    for (const id of ['ra-pjt', 'qa-mutu', 'pms-vigilance'] as const) {
       expect(ALL_TABS.some((tab) => tab.id === id)).toBe(false);
       expect(SEMUA_ID_MODUL).not.toContain(id);
       expect(bolehAksesModulUi(id, { aksesPenuh: true, modulDiizinkan: [id] })).toBe(false);

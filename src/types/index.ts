@@ -10,8 +10,8 @@ export type ModuleId =
   | 'teknisi-service'
   | 'produksi-cpakb'
   | 'purchasing-procurement'
-  // 3. Commercial & Market
   | 'product-catalog'
+  // 3. Commercial & Market
   | 'sales-marketing'
   | 'pms-vigilance'
   // 4. Supporting System

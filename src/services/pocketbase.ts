@@ -5066,7 +5066,7 @@ export class AMSDatabaseManager {
 
   public simpanProdukKatalog(daftar: ProdukKatalog[]): void {
     const normal = daftar.map(normalisasiProdukKatalog);
-    this.setCollection('product_catalog', normal);
+    this.setCollection('product_catalog', normal, true);
     // Perbarui cache draf lokal agar UI CMS Website langsung menampilkan item terbaru tanpa memicu 403 bila user tak berhak menulis kunci website_draft;
     // server juga otomatis menyelaraskan & menyiarkan website_draft + website_published dari product_catalog.
     const drafWebsite = this.getJson<KonfigurasiSitus>('website_draft');
