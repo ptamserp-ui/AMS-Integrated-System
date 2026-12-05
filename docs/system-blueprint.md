@@ -192,40 +192,21 @@ Integrasi LKPP, SATUSEHAT, perangkat fisik, pembayaran dan layanan eksternal tid
 
 ## 5. KONEKSI & ARSITEKTUR LINTAS MODUL (PARENT-CHILD SYSTEM)
 
-Parent System Blueprint (`system-blueprint.md`) mengoordinasikan 14 modul child spesifik. Setiap modul child memiliki dokumen cetak biru tersendiri di `/docs/blueprint-*.md` yang terhubung secara fungsional melalui alur data (*data pipeline*) berikut:
+Alur berikut menggambarkan integrasi yang tersedia di kode, bukan jaminan transaksi atomik, pemisahan tugas atau keberhasilan UAT:
 
-```mermaid
-graph TD
-    Parent[System Blueprint - Root Parent] --> Reg[Regulatory & Quality Compliance]
-    Parent --> Ops[Operations & Technical WMS]
-    Parent --> Com[Commercial, Sales & PMS]
-    Parent --> Sup[Supporting (HR, Finance, IT)]
+1. **Sales/Gudang → Purchasing → inbound:** pengajuan PO memakai API server; PO yang disetujui dapat dipilih pada form penerimaan Gudang. Pencocokan dan posting inbound masih berbasis klien dan belum merupakan transaksi server atomik.
+2. **Inbound → stok/QC:** form penerimaan menyimpan status QC dan uji fungsi; alur Gudang memakai status tersebut untuk posting atau karantina. Pemisahan tugas pada input keputusan awal masih perlu diperbaiki dan diverifikasi; jangan mengasumsikan seluruh pelepasan telah diperiksa petugas QC.
+3. **Gudang → Sales:** Sales menggunakan data stok bersama dan logika alokasi FEFO. Ini belum membuktikan reservasi stok atomik lintas seluruh penulis.
+4. **Product Catalog → Website:** master produk memakai koleksi sync; perubahan yang diterima server dapat menyelaraskan snapshot Website yang telah terbit. Penyuntingan bersamaan dan UAT staging masih perlu diuji.
+5. **Recall, Finance dan audit:** data recall bersama masih dipakai Gudang, tetapi layar PMS diarsipkan. Finance diarsipkan dan bukan alur ledger aktif. IT menyediakan audit dan verifikasi rantai hash pergerakan Gudang; ini bukan bukti bahwa setiap mutasi seluruh modul tercatat secara immutable.
 
-    %% Data Flow Connections
-    Proc[Procurement] -->|PO Approved| Inbound[WMS Inbound Tab 6]
-    Inbound -->|Inspection Pass| QC[Quality Control]
-    QC -->|Released| Stock[WMS FEFO Stock Tab 3]
-    Stock -->|Allocation| Sales[Sales Order / e-Katalog]
-    Sales -->|Delivery DO| Finance[Finance & Accounting Ledger]
-    PMS[PMS Vigilance] -->|Recall Trigger| Quarantine[WMS Quarantine Tab 11]
-    AllModules[All 14 Modules] -->|Audit Trail Logs| IT[IT Traceability SHA-256 Hub]
-```
-
-1. **Procurement ke WMS Inbound:** PO yang disetujui di modul *Procurement* mengalir langsung ke antrean penerimaan *WMS Inbound* (Tab 6).
-2. **WMS Inbound ke Quality Control (QC):** Barang datang wajib diuji oleh *QC* sebelum dapat dirilis (`RELEASED`) ke stok utama *WMS FEFO* (Tab 3).
-3. **WMS FEFO ke Sales & Marketing:** Pesanan penjualan (*Sales Order*) di modul *Sales* memicu mesin alokasi FEFO sadar-kunci di gudang.
-4. **Sales & Procurement ke Finance & Accounting:** Pengiriman menghasilkan transaksi faktur/piutang; draf jurnal HPP dan beban FOC disusun melalui alur Finance dan harus ditinjau sebelum posting. Untuk FOC, biaya ditolak bila valuasi batch bukan `ASLI` atau tidak lengkap.
-5. **PMS Vigilance ke WMS Karantina:** Instruksi penarikan produk (*Recall*) di modul *PMS* secara instan mengunci batch terkait di *WMS Karantina* (Tab 11).
-6. **Seluruh Modul ke IT Traceability Hub:** Setiap mutasi data di ke-14 modul child merekam log aktivitas terenkripsi SHA-256 (ALCOA+) di *IT Traceability Hub*.
+Temuan dan batas verifikasi terbaru dicatat di [evaluasi staging](./evaluasi-staging.md).
 
 ---
 
 ## 6. INTEGRASI API PIHAK KETIGA & REGULASI
 
-1. **Kemenkes RI / SATUSEHAT FHIR:** Pertukaran data perangkat medis, *SupplyDelivery*, dan vaksin/imunisasi.
-2. **e-Katalog LKPP & LPSE:** Integrasi status pengadaan alat kesehatan pemerintah.
-3. **SIMRS / HIS (Hospital Information System):** Interoperabilitas stok fasyankes dan pesanan alkes.
-4. **e-Faktur DJP / Banking API:** Penerbitan Faktur Pajak PPN 11% dan rekonsiliasi piutang.
+Kemenkes/SATUSEHAT, LKPP/LPSE, SIMRS/HIS, e-Faktur dan banking merupakan kebutuhan atau rancangan integrasi; payload pratinjau dan UI tidak membuktikan koneksi, pertukaran data atau transaksi live. Verifikasi setiap penyedia dan lingkungan secara terpisah sebelum penggunaan operasional.
 
 ---
 
