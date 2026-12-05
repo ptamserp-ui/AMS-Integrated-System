@@ -262,7 +262,7 @@ export default function RantaiDinginTab({ dariAcuan, onPerubahanData }: Props) {
       {/* Kartu Sensor Gudang (dipertahankan & disempurnakan dengan tipografi token) */}
       <Panel
         judul="Pemantauan Sensor Termohigrometer & Cold Chain (2°C – 8°C)"
-        keterangan="Data suhu dan kelembaban menjadi lampiran wajib kiriman HL7 FHIR SATUSEHAT serta bukti audit CDAKB Kemenkes."
+        keterangan="Data suhu dan kelembaban menjadi bukti pemantauan kondisi penyimpanan serta tindak lanjut penyimpangan rantai dingin."
         aksi={
           <>
             <button type="button" onClick={() => setModalCapa(true)} className={tombolSekunder}>

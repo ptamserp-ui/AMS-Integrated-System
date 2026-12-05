@@ -45,6 +45,34 @@ const SAMPLE_COLLECTIONS: Record<string, unknown[]> = {
 };
 
 describe('Pencarian teks global berbasis akses role (RBAC)', () => {
+  it.each([true, false])('mengecualikan arsip Kemenkes tanpa notifikasi akses (akses penuh: %s)', (aksesPenuh) => {
+    const hasil = executeRoleScopedSearch({
+      query: 'KEMENKES-ARSIP-UJI',
+      collections: {
+        gudang_lkpp_sync: [{ id: 'LKP-UJI', namaProduk: 'KEMENKES-ARSIP-UJI' }],
+        gudang_satusehat: [{ id: 'FHIR-UJI', catatan: 'KEMENKES-ARSIP-UJI' }],
+        gudang_ereport: [{ id: 'ERP-UJI', namaBerkas: 'KEMENKES-ARSIP-UJI.csv' }]
+      },
+      aksesAktif: { aksesPenuh, modulDiizinkan: aksesPenuh ? ['gudang-logistik'] : [] }
+    });
+    expect(hasil.results).toEqual([]);
+    expect(hasil.hasRestrictedMatches).toBe(false);
+    expect(hasil.notificationMessage).toBeNull();
+  });
+
+  it('tetap menautkan hasil stok ke FEFO tanpa menampilkan arsip Kemenkes dengan keyword yang sama', () => {
+    const hasil = executeRoleScopedSearch({
+      query: 'PRODUK-GUDANG-UJI',
+      collections: {
+        stok_gudang: [{ id: 'STK-UJI', namaAlkes: 'PRODUK-GUDANG-UJI' }],
+        gudang_lkpp_sync: [{ id: 'LKP-UJI', namaProduk: 'PRODUK-GUDANG-UJI' }]
+      },
+      aksesAktif: { aksesPenuh: true, modulDiizinkan: ['gudang-logistik'] }
+    });
+    expect(hasil.results).toHaveLength(1);
+    expect(hasil.results[0]).toMatchObject({ collectionKey: 'stok_gudang', gudangTab: 'stok' });
+  });
+
   it('menemukan SKU di Product Catalog hanya untuk pengguna berizin', () => {
     const collections = { product_catalog: [{ id: 'p1', nama: 'Produk Uji', varianSku: [{ kodeSKU: 'SKU-TEST-1' }] }] };
     const allowed = executeRoleScopedSearch({

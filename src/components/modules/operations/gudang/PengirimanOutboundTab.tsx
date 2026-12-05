@@ -263,9 +263,9 @@ export default function PengirimanOutboundTab({
           tone="emerald"
         />
         <Stat
-          label="DELIVERED Antre e-Report"
-          value={sjList.filter((s) => s.status === 'Diterima Penerima' && !s.sudahEksporEReport).length}
-          hint="POD lengkap, menunggu ekspor semesteran Kemenkes"
+          label="Pengiriman Diterima"
+          value={sjList.filter((s) => s.status === 'Diterima Penerima').length}
+          hint="Serah terima kepada penerima tercatat"
           tone="blue"
         />
       </div>
@@ -273,7 +273,7 @@ export default function PengirimanOutboundTab({
       {/* Antrean Sales Order Siap Eksekusi FEFO */}
       <Panel
         judul="Antrean Pesanan Penjualan Siap Eksekusi FEFO Sadar-Kunci"
-        keterangan="Menjalankan eksekusi di bawah ini mengalokasikan batch AVAILABLE tertua, memotong kartu stok & kuota dipesan, menyusun rute picking terpendek, menerbitkan Surat Jalan + e-Faktur + piutang Keuangan, dan mengantrekan webhook LKPP bila berjalur e-Katalog."
+        keterangan="Menjalankan eksekusi di bawah ini mengalokasikan batch AVAILABLE tertua, memotong kartu stok & kuota dipesan, menyusun rute picking terpendek, dan menerbitkan Surat Jalan + e-Faktur + piutang Keuangan."
       >
         {pesananAntreFefo.length === 0 ? (
           <p className="text-xs text-slate-600">Seluruh Sales Order aktif telah dieksekusi pengirimannya.</p>
@@ -379,13 +379,8 @@ export default function PengirimanOutboundTab({
                         e-Faktur: {sj.statusEFaktur} {sj.nomorFaktur ? `(${sj.nomorFaktur})` : ''}
                       </Badge>
                       {sj.nomorPaketLkpp && (
-                        <Badge tone={sj.statusSyncLkpp === 'Tersinkron' ? 'blue' : 'amber'}>
-                          LKPP {sj.nomorPaketLkpp}: {sj.statusSyncLkpp}
-                        </Badge>
-                      )}
-                      {sj.status === 'Diterima Penerima' && (
-                        <Badge tone={sj.sudahEksporEReport ? 'emerald' : 'amber'}>
-                          e-Report: {sj.sudahEksporEReport ? 'Terekspor' : 'Antre'}
+                        <Badge tone="slate">
+                          Referensi paket: {sj.nomorPaketLkpp}
                         </Badge>
                       )}
                     </div>
@@ -549,9 +544,6 @@ export default function PengirimanOutboundTab({
                         {sj.buktiTerimaUrl}
                       </a>
                     )}
-                    <span className="text-emerald-700">
-                      {sj.sudahEksporEReport ? 'Sudah masuk ekspor e-Report Kemenkes' : 'Antre ekspor e-Report semesteran Kemenkes'}
-                    </span>
                   </div>
                 )}
               </div>
@@ -640,7 +632,7 @@ export default function PengirimanOutboundTab({
                 />
               </div>
               <div>
-                <label className={labelClass}>Nomor Paket LKPP</label>
+                <label className={labelClass}>Nomor Paket LKPP (Referensi)</label>
                 <input
                   type="text"
                   value={formManifes.nomorPaketLkpp}
@@ -668,11 +660,11 @@ export default function PengirimanOutboundTab({
         </Modal>
       )}
 
-      {/* Modal POD — Tahap 3: DELIVERED + antrean e-Report Kemenkes */}
+      {/* Modal POD — Tahap 3: DELIVERED */}
       {targetPod && (
         <Modal
           judul={`Unggah POD (Proof of Delivery) — ${targetPod.nomorSuratJalan || targetPod.nomorPesanan}`}
-          keterangan="Konfirmasi serah terima mengubah status menjadi DELIVERED (Diterima Penerima) dan mengantrekan transaksi ke e-Report distribusi semesteran Kemenkes RI."
+          keterangan="Konfirmasi serah terima mengubah status menjadi DELIVERED (Diterima Penerima) dan mencatat bukti tanda terima, nama penerima, serta tanggal serah terima."
           onClose={() => setTargetPod(null)}
         >
           <form onSubmit={simpanPod} className="space-y-3 text-xs">

@@ -73,7 +73,7 @@ export default function PMSModule({ onBukaRecallGudang }: PMSModuleProps) {
         items={[
           'Laporan KTD di formulir ini tersimpan di perangkat (localStorage) dan TIDAK terkirim ke sistem e-Watch Alkes Kemenkes.',
           'Data recall & daftar fasyankes terdampak memakai benih contoh; penarikan lapangan belum pernah berlangsung di data ini.',
-          'Eksekusi recall mengunci batch di modul Gudang (Tab 11); integrasi LKPP/SATUSEHAT hanya pratinjau payload di modul Gudang Tab 12.'
+          'Eksekusi recall mengunci batch di modul Gudang (Tab 11); tidak membuat antrean LKPP/SATUSEHAT.'
         ]}
       />
       {/* Title */}
@@ -221,7 +221,7 @@ export default function PMSModule({ onBukaRecallGudang }: PMSModuleProps) {
                 Pemisahan Kewenangan Regulatori vs Eksekusi Gudang (Cetak Biru §0B)
               </div>
               <p className="text-amber-900 leading-relaxed max-w-3xl">
-                PMS &amp; Vigilans memantau pemenuhan regulasi penarikan produk secara baca-saja (read-only). Inisiasi edaran recall baru, penguncian fisik batch karantina, notifikasi e-Katalog LKPP / FHIR SATUSEHAT, dan verifikasi penutupan PJT dilakukan di menu <strong>Gudang &amp; Logistik → Tab 11 (Karantina &amp; Penarikan)</strong>.
+                PMS &amp; Vigilans memantau pemenuhan regulasi penarikan produk secara baca-saja (read-only). Inisiasi edaran recall baru, penguncian fisik batch karantina, dan verifikasi penutupan PJT dilakukan di menu <strong>Gudang &amp; Logistik → Tab 11 (Karantina &amp; Penarikan)</strong>.
               </p>
             </div>
             {onBukaRecallGudang && (

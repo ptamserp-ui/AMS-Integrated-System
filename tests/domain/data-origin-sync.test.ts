@@ -357,6 +357,68 @@ describe('dataOrigin.ts — klasifikasi asal data & penyaringan selektif', () =>
   });
 });
 
+describe('Pengiriman setelah Kemenkes RI diarsipkan', () => {
+  const originalLocalStorage = globalThis.localStorage;
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: new MemoryStorage(), configurable: true, writable: true
+    });
+  });
+
+  afterEach(() => {
+    if (originalLocalStorage === undefined) {
+      Reflect.deleteProperty(globalThis, 'localStorage');
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        value: originalLocalStorage, configurable: true, writable: true
+      });
+    }
+  });
+
+  it('mengirim pesanan e-Katalog dengan FEFO tanpa menambah atau mengubah antrean Kemenkes', () => {
+    const acuan = new Date('2024-06-15T08:00:00');
+    const pesanan = db.getPenjualan().find((s) => s.id === 'SO-2024-119');
+    if (!pesanan) throw new Error('Fixture Sales Order tidak tersedia');
+    db.savePenjualan([{ ...pesanan, jalurPenjualan: 'e-Katalog LKPP' }]);
+    const arsip = structuredClone({
+      lkpp: db.getSinkronisasiLkpp(),
+      fhir: db.getKirimanSatuSehat(),
+      eReport: db.getRiwayatEksporEReport()
+    });
+    const hasil = db.catatPengirimanSalesOrder(pesanan.id, acuan);
+    expect(hasil.boleh).toBe(true);
+    expect(db.getStokGudang().find((s) => s.id === 'STK-002')?.jumlahStok).toBe(41);
+    expect(db.getSuratJalan().find((s) => s.penjualanId === pesanan.id)?.status).toBe('Terkirim');
+    expect(db.getPenjualan().find((s) => s.id === pesanan.id)?.jalurPenjualan).toBe('e-Katalog LKPP');
+    expect({
+      lkpp: db.getSinkronisasiLkpp(),
+      fhir: db.getKirimanSatuSehat(),
+      eReport: db.getRiwayatEksporEReport()
+    }).toEqual(arsip);
+  });
+
+  it('mencatat POD dan DELIVERED tanpa antrean e-Report atau mengubah penanda ekspor historis', () => {
+    const acuan = new Date('2024-06-15T08:00:00');
+    const sj = db.getSuratJalan().find((s) => s.id === 'SJT-003');
+    if (!sj) throw new Error('Fixture Surat Jalan tidak tersedia');
+    db.saveSuratJalan([{ ...sj, sudahEksporEReport: true }]);
+    const arsip = structuredClone(db.getRiwayatEksporEReport());
+    const hasil = db.unggahPodSuratJalan(
+      sj.id, { buktiTerimaUrl: '/docs/pod/uji.pdf', namaPenerimaPod: 'Petugas Uji' }, undefined, acuan
+    );
+    expect(hasil).toMatchObject({ boleh: true, antreEReport: false });
+    expect(db.getSuratJalan()[0]).toMatchObject({
+      status: 'Diterima Penerima',
+      namaPenerimaPod: 'Petugas Uji',
+      buktiTerimaUrl: '/docs/pod/uji.pdf',
+      sudahEksporEReport: true
+    });
+    expect(db.getRiwayatEksporEReport()).toEqual(arsip);
+    expect(hasil.keterangan).not.toContain('e-Report');
+  });
+});
+
 describe('db.releasePenerimaanKeStok() — valuasi penerimaan berbasis biaya aktual', () => {
   const originalLocalStorage = globalThis.localStorage;
 

@@ -153,7 +153,7 @@ export default function MasterDataErpTab({ dariAcuan }: Props) {
         <Stat
           label="Mitra Tanpa Kode Sarana"
           value={mitraTanpaKode.length}
-          hint="Kolom Kode Sarana/Wilayah e-Report akan kosong"
+          hint="Identitas sarana mitra belum lengkap"
           tone={mitraTanpaKode.length > 0 ? 'amber' : 'emerald'}
         />
         <Stat
@@ -301,7 +301,7 @@ export default function MasterDataErpTab({ dariAcuan }: Props) {
       {/* mst_partners */}
       <Panel
         judul="mst_partners — Mitra Usaha (PRINCIPAL / DISTRIBUTOR / FASYANKES / RETAIL)"
-        keterangan="Identitas resmi sarana untuk pemetaan e-Report Kemenkes: kode sarana/IDAK, NPWP, serta kode provinsi & kota. Mitra tanpa kode sarana tetap dapat bertransaksi, namun kolom Kode Sarana/Wilayah pada ekspor e-Report akan kosong dan ditandai perlu perbaikan."
+        keterangan="Identitas resmi sarana mitra: kode sarana/IDAK, NPWP, serta kode provinsi & kota. Mitra tanpa kode sarana tetap dapat bertransaksi; identitas yang belum lengkap ditandai untuk dilengkapi."
       >
         <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="w-full text-xs text-left">
@@ -312,7 +312,7 @@ export default function MasterDataErpTab({ dariAcuan }: Props) {
                 <th className="py-3 px-4">Kode Sarana / IDAK</th>
                 <th className="py-3 px-4">NPWP</th>
                 <th className="py-3 px-4">Kode Provinsi / Kota</th>
-                <th className="py-3 px-4">Kesiapan e-Report</th>
+                <th className="py-3 px-4">Identitas Sarana</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -332,7 +332,7 @@ export default function MasterDataErpTab({ dariAcuan }: Props) {
                   </td>
                   <td className="py-3 px-4">
                     {m.kodeSaranaKemenkes ? (
-                      <Badge tone="emerald">Siap e-Report</Badge>
+                      <Badge tone="emerald">Kode Sarana Tersedia</Badge>
                     ) : (
                       <Badge tone="amber">Kode Sarana Kosong</Badge>
                     )}

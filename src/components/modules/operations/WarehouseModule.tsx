@@ -7,7 +7,6 @@ import {
   Calendar,
   ClipboardList,
   Database,
-  Globe,
   MapPin,
   PackageCheck,
   Radio,
@@ -28,7 +27,6 @@ const OpnameCycleCountTab = lazy(() => import('./gudang/OpnameCycleCountTab'));
 const OptimasiStokTab = lazy(() => import('./gudang/OptimasiStokTab'));
 const ScannerRfidTab = lazy(() => import('./gudang/ScannerRfidTab'));
 const KarantinaRecallTab = lazy(() => import('./gudang/KarantinaRecallTab'));
-const GerbangPemerintahTab = lazy(() => import('./gudang/GerbangPemerintahTab'));
 const MasterDataErpTab = lazy(() => import('./gudang/MasterDataErpTab'));
 import { chipFilter } from '../../ui';
 import { punyaIzin, type SesiLogin } from '../../../utils/autentikasi';
@@ -65,7 +63,6 @@ const DAFTAR_TAB: {
   { id: 'optimasi', nomor: 9, label: 'Optimasi Stok (Min-Max & ROP)', ikon: TrendingUp },
   { id: 'scanner', nomor: 10, label: 'Scanner & RFID', ikon: Radio },
   { id: 'recall', nomor: 11, label: 'Karantina & Penarikan (Recall)', ikon: ShieldAlert },
-  { id: 'pemerintah', nomor: 12, label: 'Kemenkes RI', ikon: Globe },
   { id: 'master-data', nomor: 13, label: 'Master Data ERP', ikon: Database }
 ];
 
@@ -120,10 +117,10 @@ export default function WarehouseModule({
             Gudang &amp; Logistik (Warehouse &amp; Logistics)
           </h2>
           <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
-            Menjamin tata kelola penyimpanan alkes berizin, penegakan alokasi FEFO sadar-kunci (First Expired First Out), integritas rantai dingin (cold chain 2–8°C), ketertelusuran batch &amp; nomor serial alat berat, hingga sinkronisasi e-Katalog LKPP dan HL7 FHIR SATUSEHAT.
+            Menjamin tata kelola penyimpanan alkes berizin, penegakan alokasi FEFO sadar-kunci (First Expired First Out), integritas rantai dingin (cold chain 2–8°C), serta ketertelusuran batch &amp; nomor serial alat berat.
           </p>
           <p className="text-xs text-slate-500 mt-2 max-w-3xl leading-relaxed">
-            Cetak biru divisi operasional: 12 kelompok kerja (Struktur Multi-Gudang &amp; Bin, Stok &amp; FEFO Dual-Track + Ketertelusuran, Rantai Dingin, Pengendalian Hama, Penerimaan Inbound, Pengiriman Outbound, Opname Blind Count &amp; Hash Log, Optimasi Min-Max/ROP, Scanner &amp; RFID, Karantina &amp; Recall, Kemenkes RI, serta Master Data ERP).
+            Cetak biru divisi operasional: 11 kelompok kerja (Struktur Multi-Gudang &amp; Bin, Stok &amp; FEFO Dual-Track + Ketertelusuran, Rantai Dingin, Pengendalian Hama, Penerimaan Inbound, Pengiriman Outbound, Opname Blind Count &amp; Hash Log, Optimasi Min-Max/ROP, Scanner &amp; RFID, Karantina &amp; Recall, serta Master Data ERP).
           </p>
         </div>
 
@@ -262,14 +259,6 @@ export default function WarehouseModule({
 
         {activeTab === 'recall' && (
           <KarantinaRecallTab
-            currentRole={currentRole}
-            dariAcuan={dariAcuan}
-            onPerubahanData={picuSegarkan}
-          />
-        )}
-
-        {activeTab === 'pemerintah' && (
-          <GerbangPemerintahTab
             currentRole={currentRole}
             dariAcuan={dariAcuan}
             onPerubahanData={picuSegarkan}

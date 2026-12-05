@@ -123,7 +123,7 @@ export default function KarantinaRecallTab({ currentRole, dariAcuan, onPerubahan
   }, [betsCari, stokList, sjList, unitSerialList, dariAcuan, dbTick]);
 
   const eksekusiKunciBetsRecall = () => {
-    const { bersih, dampak, ketelusuran } = evaluasiDampak;
+    const { bersih, dampak } = evaluasiDampak;
     if (!bersih) return;
     if (dampak.barisTerkunci.length === 0 && dampak.daftarPenerima.length === 0) {
       setPesan({
@@ -150,40 +150,9 @@ export default function KarantinaRecallTab({ currentRole, dariAcuan, onPerubahan
       db.saveUnitSerial(serialBaru);
     }
 
-    const barisContoh = stokList.find((s) => s.nomorBatch === bersih);
-    if (barisContoh) {
-      db.antrekanSinkronisasiLkpp({
-        kodeSKU: barisContoh.kodeSKU,
-        namaProduk: barisContoh.namaAlkes,
-        nomorPaketLkpp: `RECALL-${bersih}`,
-        qtyDilaporkan: 0,
-        satuan: barisContoh.satuan,
-        pemicu: 'Recall',
-        nomorBatch: bersih
-      });
-    }
-
-    const fasyankesPertama =
-      dampak.daftarPenerima[0]?.fasyankes ??
-      ketelusuran?.fasyankesPenerima[0]?.nama ??
-      'RS Mitra Terdampak';
-
-    db.catatKirimanSatuSehat({
-      tipeSumberDaya: 'SupplyDelivery',
-      nomorRujukan: `RECALL/${dariAcuan.getFullYear()}/${bersih}`,
-      kodeFasyankes: 'FKN-RS-0041',
-      namaFasyankes: fasyankesPertama,
-      nomorBatch: bersih,
-      namaAlkes: barisContoh?.namaAlkes ?? ketelusuran?.namaAlkes,
-      nomorIzinEdar: barisContoh?.nomorIzinEdar ?? ketelusuran?.nomorIzinEdar,
-      jumlah: dampak.totalUnitGudang + dampak.unitBeredar,
-      satuan: barisContoh?.satuan ?? 'Unit',
-      waktu: dariAcuan
-    });
-
     db.logAudit(
       'Gudang & Logistik — Karantina & Recall',
-      `Eksekusi kunci massal batch recall ${bersih}: ${dampak.totalUnitGudang} unit gudang dibekukan ke RECALL + antrean LKPP & SATUSEHAT`,
+      `Eksekusi kunci massal batch recall ${bersih}: ${dampak.totalUnitGudang} unit gudang dibekukan ke RECALL`,
       bersih,
       identitas.pengguna,
       identitas.peran,
@@ -195,7 +164,7 @@ export default function KarantinaRecallTab({ currentRole, dariAcuan, onPerubahan
 
     setPesan({
       tipe: 'sukses',
-      teks: `${beku.keterangan}${beku.boleh ? '' : ' (tidak ada sisa stok gudang untuk dibekukan)'}. ${dampak.unitSerialTerdampak.length} nomor serial ditandai Ditarik (Recall); notifikasi LKPP & SATUSEHAT masuk antrean.`
+      teks: `${beku.keterangan}${beku.boleh ? '' : ' (tidak ada sisa stok gudang untuk dibekukan)'}. ${dampak.unitSerialTerdampak.length} nomor serial ditandai Ditarik (Recall).`
     });
     segarkan();
   };
@@ -429,7 +398,7 @@ export default function KarantinaRecallTab({ currentRole, dariAcuan, onPerubahan
       {/* Panel 1: Pelacak Dampak Batch & Kunci Recall Satu Klik */}
       <Panel
         judul="One-Click Traceability & Pembekuan RECALL Batch (Tahap 4 — Respons < 24 Jam)"
-        keterangan="Masukkan nomor batch untuk memetakan total pemasukan dari prinsipal, sisa fisik di bin gudang (dibekukan ke zona RECALL), unit serial alat berat, dan daftar lengkap fasyankes penerima beserta nomor surat jalan & tanggal kirim — lalu kunci serentak beserta antrean LKPP & FHIR SATUSEHAT."
+        keterangan="Masukkan nomor batch untuk memetakan total pemasukan dari prinsipal, sisa fisik di bin gudang (dibekukan ke zona RECALL), unit serial alat berat, dan daftar lengkap fasyankes penerima beserta nomor surat jalan & tanggal kirim — lalu kunci serentak untuk mencegah alokasi FEFO."
       >
         <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 mb-4">
           <div className="flex-1">
@@ -462,7 +431,7 @@ export default function KarantinaRecallTab({ currentRole, dariAcuan, onPerubahan
               className={tombolBahaya}
             >
               <Lock className="w-3.5 h-3.5" />
-              Bekukan RECALL + Antrekan LKPP &amp; FHIR
+              Bekukan RECALL
             </button>
           </div>
         </div>

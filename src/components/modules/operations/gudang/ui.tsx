@@ -18,10 +18,10 @@ export type GudangTabId =
   | 'pemerintah'
   | 'master-data';
 
-export type GudangTabAktifId = Exclude<GudangTabId, 'dasbor'>;
+export type GudangTabAktifId = Exclude<GudangTabId, 'dasbor' | 'pemerintah'>;
 
 export function normalisasiTabGudang(tab?: GudangTabId): GudangTabAktifId {
-  return !tab || tab === 'dasbor' ? 'struktur' : tab;
+  return !tab || tab === 'dasbor' || tab === 'pemerintah' ? 'struktur' : tab;
 }
 
 export const TAB_NOMOR_KE_ID: Record<number, GudangTabId> = {
@@ -36,7 +36,7 @@ export const TAB_NOMOR_KE_ID: Record<number, GudangTabId> = {
   9: 'optimasi',
   10: 'scanner',
   11: 'recall',
-  12: 'pemerintah',
+  12: 'struktur',
   13: 'master-data'
 };
 

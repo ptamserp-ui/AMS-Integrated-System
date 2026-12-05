@@ -36,9 +36,6 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   { key: 'gudang_opname', label: 'Opname & Cycle Count', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'opname' },
   { key: 'gudang_ambang', label: 'Ambang Min-Max & ROP', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'optimasi' },
   { key: 'gudang_scanner', label: 'Log Scanner & RFID', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'scanner' },
-  { key: 'gudang_lkpp_sync', label: 'Sinkronisasi LKPP', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'pemerintah' },
-  { key: 'gudang_satusehat', label: 'Kiriman SATUSEHAT', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'pemerintah' },
-  { key: 'gudang_ereport', label: 'Ekspor e-Report Kemenkes', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'pemerintah' },
 
   // Technical, Production & Purchasing
   { key: 'layanan_teknis', label: 'Tiket Teknisi & Kalibrasi', moduleId: 'teknisi-service', moduleLabel: 'After-Sales Service' },

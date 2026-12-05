@@ -3743,16 +3743,6 @@ export class AMSDatabaseManager {
     });
 
     this.updatePenjualan(id, { statusKirim: 'Terkirim', nomorFaktur }, 'Kepala Gudang & Manajer Penjualan');
-    if (pesananLama.jalurPenjualan === 'e-Katalog LKPP' && alokasi.usulan.length > 0)
-      this.antrekanSinkronisasiLkpp({
-        kodeSKU: alokasi.usulan[0].kodeSKU,
-        namaProduk: pesananLama.namaAlkes,
-        nomorPaketLkpp: pesananLama.nomorPesanan,
-        qtyDilaporkan: alokasi.usulan.reduce((t, u) => t + u.sisaSetelahAmbil, 0),
-        satuan: pesananLama.satuan,
-        pemicu: 'Pengiriman',
-        nomorBatch: alokasi.usulan.map((u) => u.nomorBatch).join(', ')
-      });
     this.sinkronkanIsiBin();
 
     const ringkasanBatch = alokasiSemua.map((u) => `${u.nomorBatch} (${u.diambil})`).join(', ');
@@ -4532,7 +4522,7 @@ export class AMSDatabaseManager {
     return baru;
   }
 
-  /** Tahap 3 — unggah bukti serah terima (POD): status DELIVERED + antrean e-Report Kemenkes. */
+  /** Tahap 3 — unggah bukti serah terima (POD): status DELIVERED. */
   public unggahPodSuratJalan(
     id: string,
     pod: { buktiTerimaUrl: string; namaPenerimaPod: string; tanggalPod?: string },
@@ -4552,16 +4542,15 @@ export class AMSDatabaseManager {
         status: 'Diterima Penerima',
         buktiTerimaUrl: pod.buktiTerimaUrl,
         namaPenerimaPod: pod.namaPenerimaPod,
-        tanggalPod,
-        sudahEksporEReport: false
+        tanggalPod
       },
-      `POD diunggah (${pod.namaPenerimaPod}) — DELIVERED, masuk antrean e-Report Kemenkes`
+      `POD diunggah (${pod.namaPenerimaPod}) — DELIVERED`
     );
     this.auditGudang('Pengiriman Outbound', `Konfirmasi serah terima ${sj.nomorSuratJalan}`, sj.nomorSuratJalan, [
       { kolom: 'status', nilaiLama: sj.status, nilaiBaru: 'Diterima Penerima' },
       { kolom: 'tanggalPod', nilaiLama: sj.tanggalPod ?? '-', nilaiBaru: tanggalPod }
     ], petugas.pengguna);
-    return { boleh: true, keterangan: `${sj.nomorSuratJalan} DELIVERED; transaksi masuk antrean data e-Report Kemenkes`, antreEReport: true };
+    return { boleh: true, keterangan: `${sj.nomorSuratJalan} DELIVERED; bukti serah terima tercatat`, antreEReport: false };
   }
 
   /** Susun rute picking atas surat jalan yang masih antre, memakai alokasi FEFO sadar-kunci. */

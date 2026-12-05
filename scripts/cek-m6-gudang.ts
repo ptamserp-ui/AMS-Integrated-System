@@ -572,11 +572,20 @@ const isiWarehouse = fs.readFileSync(
 const jumlahTabGudang = (isiWarehouse.match(/^\s*\{ id: '/gm) || []).length;
 const angkaPengantarGudang = Number(/(\d+) kelompok kerja/.exec(isiWarehouse)?.[1] ?? -1);
 cek(
-  'UI2 WarehouseModule pengantar menyebut jumlah kelompok kerja yang benar serta memuat tab Kemenkes RI & Master Data ERP',
+  'UI2 WarehouseModule pengantar sesuai tab aktif, tanpa Kemenkes RI dan tetap memuat Master Data ERP',
   angkaPengantarGudang === jumlahTabGudang &&
-    isiWarehouse.includes("label: 'Kemenkes RI'") &&
+    !isiWarehouse.includes("label: 'Kemenkes RI'") &&
+    !isiWarehouse.includes('GerbangPemerintahTab') &&
     isiWarehouse.includes("label: 'Master Data ERP'") &&
     !isiWarehouse.includes('Gerbang Pemerintah')
+);
+
+const isiRecall = fs.readFileSync(path.join(dirGudang, 'KarantinaRecallTab.tsx'), 'utf8');
+cek(
+  'UI5 recall tetap membekukan batch tanpa membuat antrean LKPP/SATUSEHAT',
+  isiRecall.includes('db.bekukanRecallBatch(') &&
+    !isiRecall.includes('db.antrekanSinkronisasiLkpp(') &&
+    !isiRecall.includes('db.catatKirimanSatuSehat(')
 );
 
 const isiSales = fs.readFileSync(

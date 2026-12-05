@@ -203,7 +203,7 @@ cek('E6 mutasi QC_REJECT tercatat', !!movTolak && movTolak.tipeTrx === 'QC_REJEC
 const bukanKarantina = db.putusanPjtKarantina('STK-001', 'RELEASE', PETUGAS_PJT, ACUAN);
 cek('E7 putusan PJT ditolak untuk stok non-QUARANTINE', !bukanKarantina.boleh);
 
-// ==================== F. POD → DELIVERED → antrean e-Report ====================
+// ==================== F. POD → DELIVERED tanpa antrean e-Report ====================
 mulai();
 const sjBelumBerangkat = db.getSuratJalan().find((s) => s.id === 'SJT-002')!;
 const podDini = db.unggahPodSuratJalan(sjBelumBerangkat.id, { buktiTerimaUrl: '/docs/pod/uji.pdf', namaPenerimaPod: 'Uji Coba' }, undefined, ACUAN);
@@ -212,7 +212,7 @@ const podKosong = db.unggahPodSuratJalan('SJT-003', { buktiTerimaUrl: '', namaPe
 cek('F2 POD tanpa bukti & nama penerima ditolak', !podKosong.boleh);
 const podSah = db.unggahPodSuratJalan('SJT-003', { buktiTerimaUrl: '/docs/pod/SJ-KLINIK-120.pdf', namaPenerimaPod: 'dr. Uji Penerima' }, undefined, ACUAN);
 cek('F3 POD sah mengubah SJ Terkirim menjadi Diterima Penerima', podSah.boleh && db.getSuratJalan().find((s) => s.id === 'SJT-003')?.status === 'Diterima Penerima');
-cek('F4 DELIVERED otomatis masuk antrean e-Report', podSah.antreEReport && db.getSuratJalan().find((s) => s.id === 'SJT-003')?.sudahEksporEReport === false);
+cek('F4 DELIVERED tidak masuk antrean e-Report setelah Kemenkes diarsipkan', podSah.boleh && !podSah.antreEReport);
 
 // ==================== G. One-click traceability & pembekuan RECALL ====================
 mulai();
