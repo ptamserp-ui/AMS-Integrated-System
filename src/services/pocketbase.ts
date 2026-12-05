@@ -15,6 +15,7 @@ import {
   BetsProduksi,
   PemasokAlkes,
   PurchaseOrderAlkes,
+  PengajuanPurchaseOrder,
   PenjualanAlkes,
   LaporanKTD,
   PenarikanProduk,
@@ -302,7 +303,8 @@ const KUNCI_LAST_SYNC_USER = '__ams_last_sync_user_v1';
 const KUNCI_TAHAN_RESET_SYNC = '__ams_sync_reset_hold_v1';
 const KUNCI_MANIFEST_DATA = 'sistem_data_manifest';
 const LEGACY_RBAC_SYNC_KEYS = new Set(['rb_akun', 'rb_role']);
-const KUNCI_WEBSITE_OTORITATIF_SERVER = new Set(['website_draft', 'website_published', 'sales_website_rfq']);
+const KUNCI_WEBSITE_OTORITATIF_SERVER = new Set(['website_draft', 'website_published', 'sales_website_rfq', 'purchase_order']);
+const dipertahankanSaatPurge = (key: string) => isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok';
 
 function isLegacyRbacSyncKey(key: string): boolean {
   return LEGACY_RBAC_SYNC_KEYS.has(key);
@@ -2105,6 +2107,7 @@ export class AMSDatabaseManager {
               this.isApplyingRemote = false;
             }
             this.emitRemoteUpdate(['all'], 'reset');
+            void this.syncFromServer(false);
             return;
           }
 
@@ -2565,10 +2568,12 @@ export class AMSDatabaseManager {
 
   // Purchasing & Pemasok
   public getPemasok(): PemasokAlkes[] {
+    if (this.syncScopeVerified && !this.pendingSyncKeys.has('pemasok') &&
+        (this.serverVersions.pemasok ?? 0) === 0) return [];
     return this.getCollection<PemasokAlkes>('pemasok', INITIAL_PEMASOK);
   }
   public savePemasok(items: PemasokAlkes[]) {
-    this.setCollection('pemasok', items);
+    this.setCollection('pemasok', items, true);
   }
   public addPemasok(item: PemasokAlkes) {
     const current = this.getPemasok();
@@ -2576,15 +2581,67 @@ export class AMSDatabaseManager {
   }
 
   public getPurchaseOrder(): PurchaseOrderAlkes[] {
+    if (this.syncScopeVerified && !this.pendingSyncKeys.has('purchase_order') &&
+        (this.serverVersions.purchase_order ?? 0) === 0) return [];
     return this.getCollection<PurchaseOrderAlkes>('purchase_order', INITIAL_PURCHASE_ORDER);
   }
-  public savePurchaseOrder(items: PurchaseOrderAlkes[]) {
-    this.setCollection('purchase_order', items);
-    this.logAudit('Purchasing', 'Pembaruan Purchase Order resmi', items[0]?.nomorPO || '-');
+
+  private async kirimOperasiPurchaseOrder(path: string, body: unknown): Promise<PurchaseOrderAlkes> {
+    const identity = this.identitasSyncSiap();
+    const token = this.getAuthTokenFromStorage();
+    if (!identity || !token || !this.isOnlineBrowser) {
+      throw new Error('Pengajuan PO memerlukan koneksi dan sesi yang sudah tersinkron.');
+    }
+    if (this.pendingSyncKeys.has('purchase_order')) {
+      throw new Error('Ada perubahan PO lama yang belum tersinkron. Rekonsiliasi antrean sebelum melanjutkan.');
+    }
+    const epoch = this.syncEpoch;
+    let response: Response;
+    try {
+      response = await fetch(path, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'X-Sync-Client-Id': this.clientTabId,
+          [HEADER_IDENTITAS_SYNC]: encodeURIComponent(identity)
+        },
+        body: JSON.stringify(body)
+      });
+    } catch {
+      throw new Error('Koneksi terputus; penyimpanan PO belum dapat dipastikan. Periksa daftar atau ulangi pengajuan yang sama.');
+    }
+    const payload = await response.json() as {
+      pesan?: string;
+      po?: PurchaseOrderAlkes;
+      entry?: { value: unknown; version: number };
+      revision?: number;
+    };
+    if (!response.ok) throw new Error(payload.pesan || `Operasi PO ditolak server (HTTP ${response.status}).`);
+    if (!payload.po || !payload.entry || !Array.isArray(payload.entry.value) ||
+        !Number.isSafeInteger(payload.entry.version)) {
+      throw new Error('Respons server tidak lengkap; periksa daftar PO sebelum mencoba lagi.');
+    }
+    if (!this.konteksSyncMasihSama(identity, epoch)) {
+      throw new Error('Sesi berubah setelah operasi PO; masuk kembali dan periksa daftar PO.');
+    }
+    if ((this.serverVersions.purchase_order ?? 0) <= payload.entry.version) {
+      this.applyRemoteEntry('purchase_order', payload.entry.value, payload.entry.version, true, true);
+    }
+    if (typeof payload.revision === 'number') this.serverRevision = Math.max(this.serverRevision, payload.revision);
+    return payload.po;
   }
-  public addPurchaseOrder(item: PurchaseOrderAlkes) {
-    const current = this.getPurchaseOrder();
-    this.savePurchaseOrder([item, ...current]);
+
+  public ajukanPurchaseOrder(pengajuan: PengajuanPurchaseOrder): Promise<PurchaseOrderAlkes> {
+    return this.kirimOperasiPurchaseOrder('/api/purchase-orders', pengajuan);
+  }
+
+  public ubahStatusPurchaseOrder(po: PurchaseOrderAlkes, status: PurchaseOrderAlkes['status']): Promise<PurchaseOrderAlkes> {
+    return this.kirimOperasiPurchaseOrder(`/api/purchase-orders/${encodeURIComponent(po.id)}/status`, {
+      expectedStatus: po.status,
+      status
+    });
   }
 
   // Sales
@@ -5348,7 +5405,7 @@ export class AMSDatabaseManager {
     let totalKonfigurasiUser = 0;
 
     for (const def of KATALOG_KOLEKSI_DATA) {
-      if (isFinanceSyncKey(def.key)) continue;
+      if (dipertahankanSaatPurge(def.key)) continue;
       if (def.kategori === 'operasional') {
         const items = this.bacaKoleksiMentahUntukProvenance(def.key);
         const manifestEfektif = def.key === 'audit_internal_iso' ? this.getManifestData() : manifest;
@@ -5453,7 +5510,7 @@ export class AMSDatabaseManager {
     this.isInternalProvenanceOp = true;
     try {
       for (const def of KATALOG_KOLEKSI_DATA) {
-        if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
+        if (def.kategori !== 'operasional' || dipertahankanSaatPurge(def.key)) continue;
         const sebelum = this.bacaKoleksiMentahUntukProvenance(def.key);
         const manifestEfektif = def.key === 'audit_internal_iso' ? this.getManifestData() : manifestLama;
         const ringkas = hitungRingkasanAsalKoleksi(def.key, sebelum, manifestEfektif);
@@ -5615,7 +5672,7 @@ export class AMSDatabaseManager {
     }
     const snapshotKeys = [...new Set([
       ...KATALOG_KOLEKSI_DATA
-        .filter((def) => def.kategori === 'operasional' && !isFinanceSyncKey(def.key))
+        .filter((def) => def.kategori === 'operasional' && !dipertahankanSaatPurge(def.key))
         .map((def) => def.key),
       KUNCI_MANIFEST_DATA,
       'audit_trail'
@@ -5628,7 +5685,7 @@ export class AMSDatabaseManager {
     try {
       if (typeof localStorage !== 'undefined') {
         for (const def of KATALOG_KOLEKSI_DATA) {
-          if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
+          if (def.kategori !== 'operasional' || dipertahankanSaatPurge(def.key)) continue;
           localStorage.removeItem(STORAGE_PREFIX + def.key);
           keysReset.push(def.key);
         }
@@ -5640,7 +5697,7 @@ export class AMSDatabaseManager {
         [KUNCI_MANIFEST_DATA]: manifestBaru
       };
       for (const def of KATALOG_KOLEKSI_DATA) {
-        if (def.kategori !== 'operasional' || isFinanceSyncKey(def.key)) continue;
+        if (def.kategori !== 'operasional' || dipertahankanSaatPurge(def.key)) continue;
         batchUpdates[def.key] = this.bacaKoleksiMentahUntukProvenance(def.key);
       }
 
@@ -5901,7 +5958,7 @@ export class AMSDatabaseManager {
         const cloudItem = cloud.entries[k];
         const serverTime = new Date(entry.updatedAt || 0).getTime();
         const cloudTime = cloudItem ? new Date(cloudItem.updatedAt || 0).getTime() : 0;
-        const rfqBerbeda = k === 'sales_website_rfq' &&
+        const rfqBerbeda = (k === 'sales_website_rfq' || k === 'purchase_order') &&
           JSON.stringify(entry.value) !== JSON.stringify(cloudItem?.value);
         if (!cloudItem || serverTime > cloudTime || rfqBerbeda) {
           await pushSyncEntryToFirestore(k, entry.value, entry.version || 1, entry.updatedBy || actor);

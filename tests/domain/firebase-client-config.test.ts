@@ -180,7 +180,7 @@ describe('resolveFirebaseClientConfig', () => {
     ).toBe(productionConfig);
   });
 
-  it('uses staging config on Windows VPS / custom staging domains', () => {
+  it('uses staging config on custom staging domains', () => {
     expect(
       resolveFirebaseClientConfig(stagingEnv, productionConfig, {
         hostname: 'staging-ams.perusahaan-anda.co.id'

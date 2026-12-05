@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useDbTick } from '../../../../hooks/useDbSync';
 import { db } from '../../../../services/pocketbase';
-import { PenjualanAlkes, PurchaseOrderAlkes } from '../../../../types';
+import PengajuanPOModal from '../../operations/PengajuanPOModal';
+import { PenjualanAlkes } from '../../../../types';
 import { proyeksikanPermintaan, statusLimitKredit } from '../../../../utils/sales';
 import { stokBebas } from '../../../../utils/gudang';
 import {
@@ -77,7 +78,7 @@ const formatNilaiGrafik = (nilai: number, jenis: 'nilai' | 'unit') => {
   return formatRupiah(nilai);
 };
 
-export default function AnalitikSalesModule() {
+export default function AnalitikSalesModule({ bolehAjukanPO = false }: { bolehAjukanPO?: boolean }) {
   const dbTick = useDbTick([
     'sales_riwayat_bulanan',
     'penjualan',
@@ -117,10 +118,6 @@ export default function AnalitikSalesModule() {
     void dbTick;
     return db.getStokGudang();
   }, [dbTick]);
-  const pemasok = useMemo(() => {
-    void dbTick;
-    return db.getPemasok();
-  }, [dbTick]);
   const katalog = useMemo(() => {
     void dbTick;
     return db.getProdukKatalog();
@@ -137,8 +134,9 @@ export default function AnalitikSalesModule() {
     void dbTick;
     return db.getTender();
   }, [dbTick]);
-  const [terbitPO, setTerbitPO] = useState<string[]>([]);
   const [simulasiAnalitik, setSimulasiAnalitik] = useState(false);
+  const [usulanPO, setUsulanPO] = useState<{ produk: string; jumlah: number } | null>(null);
+  const [pesanPO, setPesanPO] = useState('');
   const [parameterAktif, setParameterAktif] = useState<Record<string, boolean>>(bacaPreferensiAnalitik);
   const [terakhirDiperbarui, setTerakhirDiperbarui] = useState(() => new Date());
   const [jenisGrafik, setJenisGrafik] = useState<'line' | 'bar'>('line');
@@ -342,38 +340,6 @@ export default function AnalitikSalesModule() {
     if (aktif.length === 0) return 0;
     return aktif.reduce((total, p) => total + statusLimitKredit(p).rasioPersen, 0) / aktif.length;
   }, [pelanggan]);
-
-  const ajukanPurchaseOrder = (hasil: (typeof peramalan)[number]) => {
-    const acuanHarga = perProduk.find((p) => p.namaAlkes === hasil.namaAlkes);
-    const bulanTerjual = riwayat.filter((r) => r.namaAlkes === hasil.namaAlkes).length || 1;
-    const rataJualPerUnit = acuanHarga ? acuanHarga.nilai / (acuanHarga.unit || 1) : 0;
-    const estimasiHpp = Math.round(rataJualPerUnit * 0.75);
-    const pemasokTerpilih = pemasok[0];
-    const estimasiTiba = new Date();
-    estimasiTiba.setDate(estimasiTiba.getDate() + leadTimeHari);
-
-    const po: PurchaseOrderAlkes = {
-      id: 'PO-' + Date.now(),
-      nomorPO: `PO-IMP-${new Date().getFullYear()}-${String(db.getPurchaseOrder().length + 101).padStart(3, '0')}`,
-      pemasokId: pemasokTerpilih?.id ?? '-',
-      namaPemasok: pemasokTerpilih?.namaPemasok ?? 'Prinsipal Belum Terpilih',
-      tanggalPO: new Date().toISOString().split('T')[0],
-      estimasiTiba: estimasiTiba.toISOString().split('T')[0],
-      totalNilai: estimasiHpp * hasil.saranPesanan,
-      status: 'Diajukan',
-      catatanPJT: `Pengajuan otomatis Demand Forecasting ${bulanTerjual} bulan: proyeksi ${hasil.proyeksiBulanBerikutnya} unit/bulan, titik pesan ulang ${hasil.titikPesanUlang} unit. Jumlah diajukan ${hasil.saranPesanan} unit.`
-    };
-    db.addPurchaseOrder(po);
-    setTerbitPO((sebelumnya) => [...sebelumnya, po.nomorPO]);
-    db.logAudit(
-      'Sales & Marketing — Analitik',
-      'Pengajuan Purchase Order dari hasil peramalan permintaan',
-      po.nomorPO,
-      'Manajer Penjualan',
-      'Sales & Marketing',
-      [{ kolom: 'status', nilaiLama: 'belum ada pengajuan', nilaiBaru: 'Diajukan' }]
-    );
-  };
 
   const aturSemuaParameter = (aktif: boolean) => {
     setParameterAktif((sebelumnya) => {
@@ -799,20 +765,11 @@ export default function AnalitikSalesModule() {
           </div>
         </div>
 
-        {terbitPO.length > 0 && (
-          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 flex items-start gap-2">
-            <ShoppingCart className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>
-              Purchase Order berhasil diajukan dari peramalan: {terbitPO.join(', ')}. Status tercatat Diajukan dan
-              menunggu persetujuan PJT pada modul Purchasing &amp; Procurement.
-            </span>
-          </div>
-        )}
       </Panel>
 
       <Panel
         judul="Demand Forecasting"
-        keterangan="Proyeksi permintaan moving-average tiga bulan terakhir dengan penyesuaian tren (dibatasi ±25%), titik pesan ulang dari lead time dan safety stock, serta saran pengajuan Purchase Order."
+        keterangan="Proyeksi permintaan, titik pesan ulang dan saran jumlah pembelian untuk pengajuan ke Purchasing."
         aksi={
           <div className="flex items-end gap-3">
             <div>
@@ -880,12 +837,12 @@ export default function AnalitikSalesModule() {
                     <div className="text-2xs text-slate-500 mt-1 max-w-xs leading-relaxed">{h.keterangan}</div>
                   </td>
                   <td className="py-3 px-4 text-right">
-                    {h.status === 'Risiko Stockout' ? (
-                      <button type="button" className={tombolPrimer} onClick={() => ajukanPurchaseOrder(h)}>
-                        <Boxes className="w-3.5 h-3.5" />
-                        Ajukan PO {h.saranPesanan} Unit
-                        <ArrowRight className="w-3.5 h-3.5" />
+                    {h.status === 'Risiko Stockout' && bolehAjukanPO && !simulasiAnalitik ? (
+                      <button type="button" className={tombolPrimer} onClick={() => setUsulanPO({ produk: h.namaAlkes, jumlah: h.saranPesanan })}>
+                        <ShoppingCart className="w-3.5 h-3.5" /> Ajukan PO {h.saranPesanan} unit
                       </button>
+                    ) : h.status === 'Risiko Stockout' ? (
+                      <span className="text-2xs text-slate-500">{simulasiAnalitik ? 'Pengajuan dinonaktifkan pada simulasi' : 'Memerlukan izin pengajuan Sales'}</span>
                     ) : (
                       <span className="text-2xs text-slate-400">
                         {h.status === 'Risiko Overstock' ? 'tekankan penyaluran FEFO' : 'stok seimbang'}
@@ -906,6 +863,13 @@ export default function AnalitikSalesModule() {
           Data peramalan per bulan juga tersedia untuk partisi waktu pada skema PostgreSQL produksi.
         </p>
       </Panel>
+
+      {pesanPO && <div role="status" className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">{pesanPO}</div>}
+      {usulanPO && <PengajuanPOModal sumber="sales" produk={usulanPO.produk} jumlah={usulanPO.jumlah} leadTimeHari={leadTimeHari}
+        onClose={() => setUsulanPO(null)} onSaved={(po) => {
+          setUsulanPO(null);
+          setPesanPO(`Pengajuan ${po.nomorPO} tersimpan di server dengan status ${po.status}.`);
+        }} />}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-600 leading-relaxed">
         <span className="font-bold text-slate-800">Catatan analitik:</span> Dashboard membaca riwayat penjualan bulanan

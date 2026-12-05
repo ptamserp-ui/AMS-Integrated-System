@@ -42,11 +42,12 @@ import {
   validateHrisReplacement
 } from './server/dataSyncStore';
 import { isFinanceSyncKey } from './src/utils/financeArchive';
+import { bolehAjukanPO, bolehUbahStatusPO, buatPengajuanPO, statusPOBerikutnya, validasiPenggantianPemasok } from './server/purchaseOrders';
 import { ActiveDbDriver, PocketBaseArchiveConfig, ServerDbDriverManager } from './server/dbDriverManager';
 import { resolveFirebaseClientConfig, type FirebaseClientConfig } from './src/services/firebaseConfig';
 import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from './src/utils/identitasSinkronisasi';
 import { adalahKonfigurasiSitus } from './src/utils/websitePrimitives';
-import type { RoleDefinition } from './src/types/index';
+import type { PurchaseOrderAlkes, RoleDefinition } from './src/types/index';
 import { loadDeploymentEnv, resolveDeploymentEnvironment } from './server/envLoader';
 import { PostgresDataSyncStore } from './server/postgres/dataSyncStore';
 import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
@@ -1613,6 +1614,90 @@ async function startServer() {
     res.set('Cache-Control', 'no-store').json({ ...state, versions, allowedKeys, writableKeys, deletableKeys });
   });
 
+  app.post('/api/purchase-orders', requireAuth, asyncHandler(async (req, res) => {
+    if (rejectStaleSyncIdentity(req, res)) return;
+    const sumber = req.body?.sumber;
+    if ((sumber === 'sales' || sumber === 'gudang' || sumber === 'purchasing') &&
+        !bolehAjukanPO(req.auth!.role, sumber)) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akun tidak memiliki izin mengajukan PO dari modul ini.' });
+    }
+    const hasil = buatPengajuanPO(req.body, dataSyncStore.getEntry('pemasok')?.value, req.auth!.role, req.auth!.user.id);
+    if (!hasil.ok) return res.status(400).json({ error: 'INVALID_PO', pesan: hasil.message });
+    const entry = dataSyncStore.getEntry('purchase_order');
+    if (entry && !Array.isArray(entry.value)) {
+      return res.status(500).json({ error: 'INVALID_PO_STATE', pesan: 'Data PO di server tidak valid; hubungi administrator.' });
+    }
+    const daftar: PurchaseOrderAlkes[] = Array.isArray(entry?.value) ? entry.value : [];
+    const existing = daftar.find((po) => po.id === hasil.po.id);
+    if (existing) {
+      const { status: _status, riwayatStatus: _riwayat, ...sebelumnya } = existing;
+      const { status: _statusBaru, ...pengajuan } = hasil.po;
+      if (JSON.stringify(sebelumnya) !== JSON.stringify(pengajuan)) {
+        return res.status(409).json({ error: 'PO_ID_CONFLICT', pesan: 'ID pengajuan sudah digunakan; periksa daftar PO.' });
+      }
+      return res.json({ ok: true, po: existing, entry, revision: dataSyncStore.getRevision() });
+    }
+    const version = dataSyncStore.getVersions(['purchase_order']).purchase_order ?? 0;
+    try {
+      const baru: PurchaseOrderAlkes = {
+        ...hasil.po,
+        riwayatStatus: [{ status: 'Diajukan', actorId: req.auth!.user.id, waktu: new Date().toISOString() }]
+      };
+      const synced = await dataSyncStore.setKey('purchase_order', [baru, ...daftar], req.auth!.user.username, version);
+      const sourceClientId = typeof req.headers['x-sync-client-id'] === 'string' ? req.headers['x-sync-client-id'] : undefined;
+      broadcastSyncUpdate('purchase_order', synced.entry, synced.revision, sourceClientId);
+      return res.status(201).json({ ok: true, po: baru, entry: synced.entry, revision: synced.revision });
+    } catch (error) {
+      if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
+      console.error('[purchase-order] Pengajuan gagal disimpan.', error);
+      return res.status(500).json({ error: 'PO_WRITE_FAILED', pesan: 'Pengajuan belum dapat dipastikan tersimpan. Periksa daftar PO sebelum mencoba lagi.' });
+    }
+  }));
+
+  app.post('/api/purchase-orders/:id/status', requireAuth, asyncHandler(async (req, res) => {
+    if (rejectStaleSyncIdentity(req, res)) return;
+    if (!bolehUbahStatusPO(req.auth!.role)) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Perubahan status PO memerlukan izin approve Purchasing.' });
+    }
+    const entry = dataSyncStore.getEntry('purchase_order');
+    if (!entry || !Array.isArray(entry.value)) {
+      return res.status(404).json({ error: 'PO_NOT_FOUND', pesan: 'Daftar PO tidak tersedia.' });
+    }
+    const daftar: PurchaseOrderAlkes[] = entry.value;
+    const po = daftar.find((item) => item.id === req.params.id);
+    if (!po) return res.status(404).json({ error: 'PO_NOT_FOUND', pesan: 'PO tidak ditemukan.' });
+    if (po.status === 'Diajukan') {
+      const pemasok = dataSyncStore.getEntry('pemasok')?.value;
+      if (!Array.isArray(pemasok) || !pemasok.some((item) =>
+        item && typeof item === 'object' && item.id === po.pemasokId && item.statusAuditMutu === 'Terkualifikasi'
+      )) {
+        return res.status(409).json({ error: 'PO_SUPPLIER_NOT_QUALIFIED', pesan: 'Pemasok PO belum terkualifikasi di server.' });
+      }
+    }
+    const berikutnya = statusPOBerikutnya(po.status);
+    if (!berikutnya || req.body?.expectedStatus !== po.status || req.body?.status !== berikutnya) {
+      return res.status(409).json({ error: 'INVALID_PO_TRANSITION', pesan: 'Status PO berubah atau transisi tidak valid; muat ulang daftar.' });
+    }
+    const baru: PurchaseOrderAlkes = {
+      ...po,
+      status: berikutnya,
+      riwayatStatus: [...(po.riwayatStatus ?? []), { status: berikutnya, actorId: req.auth!.user.id, waktu: new Date().toISOString() }]
+    };
+    const version = dataSyncStore.getVersions(['purchase_order']).purchase_order ?? 0;
+    try {
+      const synced = await dataSyncStore.setKey(
+        'purchase_order', daftar.map((item) => item.id === po.id ? baru : item), req.auth!.user.username, version
+      );
+      const sourceClientId = typeof req.headers['x-sync-client-id'] === 'string' ? req.headers['x-sync-client-id'] : undefined;
+      broadcastSyncUpdate('purchase_order', synced.entry, synced.revision, sourceClientId);
+      return res.json({ ok: true, po: baru, entry: synced.entry, revision: synced.revision });
+    } catch (error) {
+      if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
+      console.error('[purchase-order] Perubahan status gagal disimpan.', error);
+      return res.status(500).json({ error: 'PO_WRITE_FAILED', pesan: 'Status belum dapat dipastikan tersimpan. Periksa daftar PO sebelum mencoba lagi.' });
+    }
+  }));
+
   app.put('/api/sync/keys/:key', requireAuth, asyncHandler(async (req, res) => {
     if (rejectStaleSyncIdentity(req, res)) return;
     const { key } = req.params;
@@ -1695,6 +1780,8 @@ async function startServer() {
     if (replacementError) {
       return res.status(403).json({ error: 'HRIS_REPLACEMENT_DENIED', pesan: replacementError });
     }
+    const supplierError = key === 'pemasok' && validasiPenggantianPemasok(dataSyncStore.getEntry(key)?.value, valueToSave);
+    if (supplierError) return res.status(403).json({ error: 'SUPPLIER_REPLACEMENT_DENIED', pesan: supplierError });
 
     try {
       dataSyncStore.assertExpectedVersions([key], { [key]: expectedVersion });
@@ -1922,6 +2009,8 @@ async function startServer() {
       if (replacementError) {
         return res.status(403).json({ error: 'HRIS_REPLACEMENT_DENIED', pesan: replacementError });
       }
+      const supplierError = key === 'pemasok' && validasiPenggantianPemasok(dataSyncStore.getEntry(key)?.value, value);
+      if (supplierError) return res.status(403).json({ error: 'SUPPLIER_REPLACEMENT_DENIED', pesan: supplierError });
     }
 
     const touchedKeys = [...Object.keys(sanitizedUpdates), ...deletes];
@@ -2093,6 +2182,9 @@ async function startServer() {
       }
       if (key === KUNCI_RFQ_WEBSITE) {
         return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Antrean RFQ website tidak dapat diubah melalui pemulihan data contoh.' });
+      }
+      if (key === 'purchase_order' || key === 'pemasok') {
+        return res.status(403).json({ error: 'FORBIDDEN', pesan: 'PO dan pemasok tidak dapat diubah melalui purge atau pemulihan data contoh.' });
       }
     }
 

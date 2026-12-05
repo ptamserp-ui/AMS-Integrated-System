@@ -1,15 +1,12 @@
 import type { FormEvent } from "react";
 import React, { lazy, Suspense, useState, useEffect, useMemo } from 'react';
 import { 
-  Building2, 
-  Award, 
   CheckCircle2, 
   Warehouse, 
   Wrench, 
   Factory, 
-  ShoppingCart, 
+  ShoppingCart,
   TrendingUp, 
-  AlertTriangle, 
   Users, 
   Cpu,
   Globe,
@@ -29,7 +26,6 @@ import {
   UserCog,
   LogOut,
   Smartphone,
-  PackageSearch,
   ShieldAlert,
   FileCheck2
 } from 'lucide-react';
@@ -68,20 +64,18 @@ const TONE_ICON = 'text-slate-500';
 const TONE_HOVER = 'hover:bg-blue-50 hover:text-blue-800';
 
 export const DIVISION_ORDER: DivisionId[] = [
-  'commercial',
   'operations',
   'support'
 ];
 
 export const DIVISION_LABELS: Record<DivisionId, string> = {
-  commercial: 'Commercial',
   operations: 'Operations',
   support: 'Support'
 };
 
 export const MAIN_MENU: MainMenuItem[] = [
   { kind: 'tab', id: 'website' },
-  { kind: 'division', id: 'commercial' },
+  { kind: 'tab', id: 'sales-marketing' },
   { kind: 'division', id: 'operations' },
   { kind: 'division', id: 'support' },
   { kind: 'tab', id: 'dokumen-internal' },
@@ -91,14 +85,10 @@ export const MAIN_MENU: MainMenuItem[] = [
 export const ALL_TABS: TabDef[] = [
   { id: 'website', label: 'Website', short: 'Website', icon: Globe },
 
-  { id: 'sales-marketing', label: 'Sales & Marketing', short: 'Sales', icon: TrendingUp, group: 'commercial', badge: 'LKPP' },
-  { id: 'product-catalog', label: 'Product Catalog', short: 'Produk', icon: PackageSearch, group: 'commercial' },
-  { id: 'purchasing-procurement', label: 'Purchasing & Procurement', short: 'Beli', icon: ShoppingCart, group: 'commercial' },
-  { id: 'ra-pjt', label: 'Regulatory Affairs (RA) & Penanggung Jawab Teknis (PJT)', short: 'Izin Edar', icon: Building2, group: 'commercial', badge: 'WAJIB' },
-  { id: 'qa-mutu', label: 'Quality Assurance (QA) / Pemastian Mutu', short: 'QA', icon: Award, group: 'commercial', badge: 'ISO' },
-  { id: 'pms-vigilance', label: 'Post-Market Surveillance (PMS) / Vigilance', short: 'KTD', icon: AlertTriangle, group: 'commercial', badge: 'KTD' },
+  { id: 'sales-marketing', label: 'Sales & Marketing', short: 'Sales', icon: TrendingUp, badge: 'LKPP' },
 
   { id: 'gudang-logistik', label: 'Logistics & Warehouse', short: 'Gudang', icon: Warehouse, group: 'operations', badge: 'CDAKB' },
+  { id: 'purchasing-procurement', label: 'Purchasing & Procurement', short: 'Purchasing', icon: ShoppingCart, group: 'operations' },
   { id: 'qc-inspeksi', label: 'Quality Control (QC) / Inspeksi Teknis', short: 'QC', icon: CheckCircle2, group: 'operations', badge: 'RILIS' },
   { id: 'teknisi-service', label: 'Technical & After-Sales Service', short: 'Teknisi', icon: Wrench, group: 'operations' },
   { id: 'produksi-cpakb', label: 'Manufacturing', short: 'CPAKB', icon: Factory, group: 'operations', badge: 'BMR' },
@@ -112,9 +102,8 @@ export const ALL_TABS: TabDef[] = [
 
 const BOTTOM_PRIORITY: Array<ModuleId | 'overview'> = [
   'overview',
-  'ra-pjt',
   'gudang-logistik',
-  'pms-vigilance',
+  'sales-marketing',
 ];
 
 /** Nama akun aktif — dipakai sebagai pelaku pada audit trail seluruh modul. */

@@ -17,23 +17,11 @@ export interface SearchCollectionMeta {
   salesSubTab?: SalesTab;
   itSubTab?: ITSubTabId;
   gudangTab?: GudangTabId;
+  purchasingTab?: 'pemasok' | 'po';
 }
 
 export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
-  // Regulatory Affairs & PJT
-  { key: 'izin_edar', label: 'Izin Edar Alkes (NIE)', moduleId: 'ra-pjt', moduleLabel: 'Regulatory Affairs (RA & PJT)' },
-  { key: 'sertifikat', label: 'Sertifikat Perusahaan', moduleId: 'ra-pjt', moduleLabel: 'Regulatory Affairs (RA & PJT)' },
-
-  // QA & QC
-  { key: 'dokumen_mutu', label: 'Dokumen Mutu (SOP/IK)', moduleId: 'qa-mutu', moduleLabel: 'Quality Assurance (QA)' },
-  { key: 'capa', label: 'Catatan CAPA', moduleId: 'qa-mutu', moduleLabel: 'Quality Assurance (QA)' },
-  { key: 'produk_kembalian', label: 'Produk Kembalian & Karantina', moduleId: 'qa-mutu', moduleLabel: 'Quality Assurance (QA)' },
-  { key: 'audit_internal_iso', label: 'Audit Internal ISO 13485', moduleId: 'qa-mutu', moduleLabel: 'Quality Assurance (QA)' },
   { key: 'inspeksi_qc', label: 'Inspeksi Quality Control', moduleId: 'qc-inspeksi', moduleLabel: 'Quality Control (QC)' },
-
-  // PMS / Vigilance
-  { key: 'laporan_ktd', label: 'Laporan KTD (Vigilance)', moduleId: 'pms-vigilance', moduleLabel: 'Post-Market Surveillance (PMS)' },
-  { key: 'penarikan_produk', label: 'Penarikan Produk (Recall)', moduleId: 'pms-vigilance', moduleLabel: 'Post-Market Surveillance (PMS)' },
 
   // Warehouse & Logistics
   { key: 'stok_gudang', label: 'Stok Gudang & Batch FEFO', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', extraResource: 'gudang-mutasi', gudangTab: 'stok' },
@@ -55,11 +43,10 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   // Technical, Production & Purchasing
   { key: 'layanan_teknis', label: 'Tiket Teknisi & Kalibrasi', moduleId: 'teknisi-service', moduleLabel: 'Technical & After-Sales Service' },
   { key: 'bets_produksi', label: 'Batch Manufacturing (BMR)', moduleId: 'produksi-cpakb', moduleLabel: 'Manufacturing (CPAKB)' },
-  { key: 'pemasok', label: 'Pemasok Terkualifikasi', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement' },
-  { key: 'purchase_order', label: 'Purchase Order (PO)', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement' },
+  { key: 'pemasok', label: 'Pemasok Terkualifikasi', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement', purchasingTab: 'pemasok' },
+  { key: 'purchase_order', label: 'Purchase Order (PO)', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement', purchasingTab: 'po' },
 
   // Commercial & Sales
-  { key: 'product_catalog', label: 'Master Product Catalog & SKU', moduleId: 'product-catalog', moduleLabel: 'Product Catalog' },
   { key: 'penjualan', label: 'Sales Order (Penjualan)', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'order' },
   { key: 'sales_pelanggan', label: 'Pelanggan B2B & Fasyankes', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'crm' },
   { key: 'sales_prospek', label: 'Pipeline Prospek CRM', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'crm' },
@@ -217,6 +204,7 @@ export interface GlobalSearchResultItem {
   salesSubTab?: SalesTab;
   itSubTab?: ITSubTabId;
   gudangTab?: GudangTabId;
+  purchasingTab?: 'pemasok' | 'po';
 }
 
 export interface GlobalSearchResponse {
@@ -444,7 +432,8 @@ export function executeRoleScopedSearch(params: {
           matchedText: match.matchedText,
           salesSubTab: meta.salesSubTab,
           itSubTab: meta.itSubTab,
-          gudangTab: meta.gudangTab
+          gudangTab: meta.gudangTab,
+          purchasingTab: meta.purchasingTab
         });
       }
     }

@@ -6,6 +6,7 @@ import type {
   ServerUserPublic,
   UserRole
 } from '../types';
+import { isModulDiarsipkan } from './hakAkses';
 
 const KUNCI_SESI = 'ams_alkes_sesi_login_v2';
 const KUNCI_SESI_LAMA = 'ams_alkes_sesi_login';
@@ -449,6 +450,6 @@ export function bolehAksesModul(
   sesi: Pick<SesiLogin, 'permissions'> | null | undefined,
   resource: RbacResourceId
 ): boolean {
-  if (resource === 'finance-akuntansi') return false;
+  if (isModulDiarsipkan(resource)) return false;
   return punyaIzin(sesi, resource, 'view');
 }

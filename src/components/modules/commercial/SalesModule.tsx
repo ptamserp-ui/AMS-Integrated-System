@@ -89,6 +89,9 @@ export default function SalesModule({
           Manajemen Order, Portal Customer, Penyusun e-Brochure PDF, Kampanye &amp; Rebate, Promosi FOC &amp; Sales Kit, dan Newsletter &amp; Mailing List. Penerbitan Quotation resmi kini terintegrasi pada menu{' '}
           <strong className="text-slate-700">Internal Document</strong> bersama seluruh formulir terkendali CDAKB.
         </p>
+        <p className="text-xs text-amber-800 mt-2 max-w-3xl leading-relaxed">
+          Product Catalog, RA/PJT, QA dan PMS diarsipkan. Purchasing tersedia di menu Operations.
+        </p>
       </div>
 
       <div className="flex items-center gap-1.5 border-b border-slate-200 text-xs overflow-x-auto no-print">
@@ -133,7 +136,7 @@ export default function SalesModule({
           {activeTab === 'kampanye' && <KampanyeMarketingModule />}
           {activeTab === 'promosi-foc' && <PromosiFocModule bolehUbah={punyaIzin(sesi, 'sales-marketing', 'update')} />}
           {activeTab === 'listmonk' && <ListmonkModule currentRole={currentRole} />}
-          {activeTab === 'analitik' && <AnalitikSalesModule />}
+          {activeTab === 'analitik' && <AnalitikSalesModule bolehAjukanPO={punyaIzin(sesi, 'sales-marketing', 'create')} />}
         </Suspense>
       </ErrorBoundary>
     </div>

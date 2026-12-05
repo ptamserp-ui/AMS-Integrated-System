@@ -94,15 +94,15 @@ export default function PenerimaanInboundTab({
 
   // Form Penerimaan Baru
   const [formBaru, setFormBaru] = useState({
-    purchaseOrderId: poList[0]?.id ?? 'PO-001',
-    kodeSKU: 'ALKES-SYR-01',
-    namaAlkes: 'Syringe Pump Presisi Tinggi AMS-SP500',
+    purchaseOrderId: '',
+    kodeSKU: '',
+    namaAlkes: '',
     kategoriProduk: 'Elektromedik Non Radiasi' as IzinEdarAlkes['kategori'],
     zonaSuhu: 'Ruang Sejuk AC (15°C - 25°C)' as StokGudang['zonaSuhu'],
-    nomorBatch: 'LOT-2024-INB09',
-    tanggalKedaluwarsa: '2027-10-31',
-    qtyDipesan: 10,
-    qtyDiterima: 10,
+    nomorBatch: '',
+    tanggalKedaluwarsa: '',
+    qtyDipesan: 0,
+    qtyDiterima: 0,
     qtyDitolak: 0,
     hargaBeliUnitIDR: 0,
     biayaPengirimanIDR: 0,
@@ -186,7 +186,16 @@ export default function PenerimaanInboundTab({
     }
 
     const po = poList.find((p) => p.id === formBaru.purchaseOrderId);
-    const selisih = Number(formBaru.qtyDiterima) !== Number(formBaru.qtyDipesan);
+    if (!po || po.status === 'Diajukan') {
+      setPesan({ tipe: 'tolak', teks: 'Pilih PO yang sudah disetujui di Purchasing sebelum mencatat penerimaan.' });
+      return;
+    }
+    if (po.kodeSKU && po.kodeSKU !== formBaru.kodeSKU.trim()) {
+      setPesan({ tipe: 'tolak', teks: 'SKU penerimaan tidak sesuai dengan PO yang dipilih.' });
+      return;
+    }
+    const qtyDipesan = po.jumlahUnit ?? Number(formBaru.qtyDipesan);
+    const selisih = Number(formBaru.qtyDiterima) !== qtyDipesan;
     const statusMatching: TerimaBarang['statusMatching'] =
       Number(formBaru.qtyDiterima) === 0 && Number(formBaru.qtyDitolak) > 0
         ? 'Ditolak Penerimaan'
@@ -201,9 +210,9 @@ export default function PenerimaanInboundTab({
       id: `TRM-${String(urut).padStart(3, '0')}`,
       nomorTerima,
       tanggalTerima: dariAcuan.toISOString().split('T')[0],
-      purchaseOrderId: po?.id ?? formBaru.purchaseOrderId,
-      nomorPurchaseOrder: po?.nomorPO ?? 'PO-MANUAL',
-      namaPemasok: po?.namaPemasok ?? 'Pemasok Terkualifikasi',
+      purchaseOrderId: po.id,
+      nomorPurchaseOrder: po.nomorPO,
+      namaPemasok: po.namaPemasok,
       biayaPengirimanIDR: formBaru.biayaPengirimanIDR,
       statusMatching,
       baris: [
@@ -212,7 +221,7 @@ export default function PenerimaanInboundTab({
           namaAlkes: formBaru.namaAlkes.trim(),
           nomorBatch: formBaru.nomorBatch.trim().toUpperCase(),
           tanggalKedaluwarsa: formBaru.tanggalKedaluwarsa,
-          qtyDipesan: Number(formBaru.qtyDipesan),
+          qtyDipesan,
           qtyDiterima: Number(formBaru.qtyDiterima),
           qtyDitolak: Number(formBaru.qtyDitolak),
           hargaBeliUnitIDR: formBaru.hargaBeliUnitIDR,
@@ -612,7 +621,7 @@ export default function PenerimaanInboundTab({
       {modalBaru && (
         <Modal
           judul="Catat Penerimaan Barang Masuk (Inbound GRN)"
-          keterangan="Sistem mencocokkan kuantitas terhadap PO dan mengarahkan bin tujuan melalui aturan Directed Put-Away. Barang masuk otomatis berstatus QUARANTINE sampai PJT memberikan Approve & Release."
+          keterangan="PO baru menyediakan jumlah untuk pencocokan; PO lama tanpa jumlah memerlukan verifikasi manual. Barang masuk ditahan dalam karantina sampai disetujui."
           onClose={() => setModalBaru(false)}
         >
           <form onSubmit={simpanDokumenInbound} className="space-y-3 text-xs">
@@ -621,10 +630,20 @@ export default function PenerimaanInboundTab({
                 <label className={labelClass}>Rujukan Purchase Order (PO)</label>
                 <select
                   value={formBaru.purchaseOrderId}
-                  onChange={(e) => setFormBaru({ ...formBaru, purchaseOrderId: e.target.value })}
+                  onChange={(e) => {
+                    const po = poList.find((item) => item.id === e.target.value);
+                    setFormBaru({
+                      ...formBaru, purchaseOrderId: e.target.value,
+                      qtyDipesan: po?.jumlahUnit ?? 0,
+                      namaAlkes: po?.namaProduk ?? '',
+                      kodeSKU: po?.kodeSKU ?? ''
+                    });
+                  }}
+                  required
                   className={inputClass}
                 >
-                  {poList.map((p) => (
+                  <option value="">Pilih PO yang disetujui</option>
+                  {poList.filter((p) => p.status !== 'Diajukan').map((p) => (
                     <option key={p.id} value={p.id}>{p.nomorPO} — {p.namaPemasok}</option>
                   ))}
                 </select>
@@ -743,6 +762,7 @@ export default function PenerimaanInboundTab({
                   min={1}
                   required
                   value={formBaru.qtyDipesan}
+                  readOnly={poList.find((po) => po.id === formBaru.purchaseOrderId)?.jumlahUnit !== undefined}
                   onChange={(e) => setFormBaru({ ...formBaru, qtyDipesan: Number(e.target.value) })}
                   className={`${inputClass} tabular-nums`}
                 />

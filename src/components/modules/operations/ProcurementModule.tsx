@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { db } from '../../../services/pocketbase';
 import { useDbTick } from '../../../hooks/useDbSync';
 import { PemasokAlkes, PurchaseOrderAlkes } from '../../../types';
+import { punyaIzin, type SesiLogin } from '../../../utils/autentikasi';
+import PengajuanPOModal from './PengajuanPOModal';
 import { 
   ShoppingCart, 
   Plus, 
@@ -14,9 +16,15 @@ import {
   DollarSign
 } from 'lucide-react';
 
-export default function ProcurementModule() {
+export default function ProcurementModule({ sesi, initialTab = 'pemasok', onTabChange }: {
+  sesi: SesiLogin;
+  initialTab?: 'pemasok' | 'po';
+  onTabChange?: (tab: 'pemasok' | 'po') => void;
+}) {
   const dbTick = useDbTick(['pemasok', 'purchase_order']);
-  const [activeTab, setActiveTab] = useState<'pemasok' | 'po'>('pemasok');
+  const [activeTab, setActiveTab] = useState<'pemasok' | 'po'>(initialTab);
+  useEffect(() => setActiveTab(initialTab), [initialTab]);
+  const pilihTab = (tab: 'pemasok' | 'po') => { setActiveTab(tab); onTabChange?.(tab); };
   const pemasokList = useMemo<PemasokAlkes[]>(() => {
     void dbTick;
     return db.getPemasok();
@@ -27,8 +35,13 @@ export default function ProcurementModule() {
   }, [dbTick]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editSupplierId, setEditSupplierId] = useState<string | null>(null);
   const [isPoModalOpen, setIsPoModalOpen] = useState(false);
   const [poNotice, setPoNotice] = useState<string | null>(null);
+  const [statusSending, setStatusSending] = useState(false);
+  const bolehBuat = punyaIzin(sesi, 'purchasing-procurement', 'create');
+  const bolehKelolaPemasok = bolehBuat && punyaIzin(sesi, 'purchasing-procurement', 'update');
+  const bolehApprove = punyaIzin(sesi, 'purchasing-procurement', 'approve');
 
   // New Supplier Form
   const [supplierForm, setSupplierForm] = useState<Partial<PemasokAlkes>>({
@@ -36,69 +49,53 @@ export default function ProcurementModule() {
     kategori: 'Pabrikan Dalam Negeri',
     nomorIzinPenyalur: 'SDAK-',
     negara: 'Indonesia',
-    statusAuditMutu: 'Terkualifikasi',
-    skorEvaluasi: 90,
+    statusAuditMutu: 'Perlu Re-evaluasi',
+    skorEvaluasi: 0,
     tanggalEvaluasiTerakhir: new Date().toISOString().split('T')[0],
     kontak: ''
-  });
-
-  // New PO Form
-  const [poForm, setPoForm] = useState<Partial<PurchaseOrderAlkes>>({
-    pemasokId: pemasokList[0]?.id || '',
-    namaPemasok: pemasokList[0]?.namaPemasok || '',
-    tanggalPO: new Date().toISOString().split('T')[0],
-    estimasiTiba: new Date(Date.now() + 20 * 86400000).toISOString().split('T')[0],
-    totalNilai: 150000000,
-    status: 'Diajukan',
-    catatanPJT: 'Verifikasi kesesuaian izin edar prinsipal dan sertifikat mutu ISO 13485.'
   });
 
   const handleSaveSupplier = (e: React.FormEvent) => {
     e.preventDefault();
     if (!supplierForm.namaPemasok) return;
+    if (!db.identitasSyncSiap()) {
+      setPoNotice('Sinkronisasi sesi belum siap. Periksa koneksi sebelum mengelola pemasok.');
+      return;
+    }
 
     const newItem: PemasokAlkes = {
-      id: 'SPL-' + Date.now(),
+      id: editSupplierId ?? `SPL-${crypto.randomUUID()}`,
       namaPemasok: supplierForm.namaPemasok || '',
       kategori: supplierForm.kategori as PemasokAlkes['kategori'],
       nomorIzinPenyalur: supplierForm.nomorIzinPenyalur || '-',
       negara: supplierForm.negara || 'Indonesia',
       statusAuditMutu: supplierForm.statusAuditMutu as PemasokAlkes['statusAuditMutu'],
-      skorEvaluasi: Number(supplierForm.skorEvaluasi) || 85,
+      skorEvaluasi: Number(supplierForm.skorEvaluasi ?? 0),
       tanggalEvaluasiTerakhir: supplierForm.tanggalEvaluasiTerakhir || new Date().toISOString().split('T')[0],
       kontak: supplierForm.kontak || '-'
     };
 
-    db.addPemasok(newItem);
-    setPoNotice(null);
-    setIsModalOpen(false);
+    try {
+      if (editSupplierId) db.savePemasok(pemasokList.map((item) => item.id === editSupplierId ? { ...item, ...newItem } : item));
+      else db.addPemasok(newItem);
+      setPoNotice('Pemasok disimpan di perangkat dan menunggu sinkronisasi; pastikan tersimpan di server sebelum mengajukan PO.');
+      setIsModalOpen(false);
+    } catch (error) {
+      setPoNotice(error instanceof Error ? error.message : 'Pemasok tidak dapat disimpan di perangkat.');
+    }
   };
 
-  const handleSavePO = (e: React.FormEvent) => {
-    e.preventDefault();
-    const selSupplier = pemasokList.find(p => p.id === poForm.pemasokId) || pemasokList[0];
-    if (!selSupplier) {
-      setPoNotice('Belum ada pemasok terkualifikasi. Tambahkan pemasok terlebih dahulu sebelum menerbitkan Purchase Order.');
-      return;
-    }
-
-    const tanggalRef = poForm.tanggalPO || new Date().toISOString().split('T')[0];
-    const [tahun, bulan] = tanggalRef.split('-');
-    const newItem: PurchaseOrderAlkes = {
-      id: 'PO-' + Date.now(),
-      nomorPO: `PO/AMS/${tahun || new Date().getFullYear()}/${bulan || '01'}/${String(poList.length + 1).padStart(3, '0')}`,
-      pemasokId: selSupplier.id,
-      namaPemasok: selSupplier.namaPemasok,
-      tanggalPO: tanggalRef,
-      estimasiTiba: poForm.estimasiTiba || '',
-      totalNilai: Number(poForm.totalNilai) || 0,
-      status: poForm.status as PurchaseOrderAlkes['status'],
-      catatanPJT: poForm.catatanPJT || 'Memenuhi syarat legalitas Kemenkes'
-    };
-
-    db.addPurchaseOrder(newItem);
+  const ubahStatus = async (po: PurchaseOrderAlkes, status: PurchaseOrderAlkes['status']) => {
+    setStatusSending(true);
     setPoNotice(null);
-    setIsPoModalOpen(false);
+    try {
+      const saved = await db.ubahStatusPurchaseOrder(po, status);
+      setPoNotice(`${saved.nomorPO}: status ${saved.status} tersimpan di server.`);
+    } catch (error) {
+      setPoNotice(error instanceof Error ? error.message : 'Status PO gagal diperbarui.');
+    } finally {
+      setStatusSending(false);
+    }
   };
 
   return (
@@ -122,17 +119,26 @@ export default function ProcurementModule() {
         </div>
 
         <div className="flex items-center gap-2">
-          {activeTab === 'pemasok' && (
+          {activeTab === 'pemasok' && bolehKelolaPemasok && (
             <button
               type="button"
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => {
+                setEditSupplierId(null);
+                setSupplierForm({
+                  namaPemasok: '', kategori: 'Pabrikan Dalam Negeri', nomorIzinPenyalur: 'SDAK-',
+                  negara: 'Indonesia', statusAuditMutu: 'Perlu Re-evaluasi', skorEvaluasi: 0,
+                  tanggalEvaluasiTerakhir: new Date().toISOString().split('T')[0], kontak: ''
+                });
+                setPoNotice(null);
+                setIsModalOpen(true);
+              }}
               className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Kualifikasi Pemasok Baru
             </button>
           )}
-          {activeTab === 'po' && (
+          {activeTab === 'po' && bolehBuat && (
             <button
               type="button"
               onClick={() => setIsPoModalOpen(true)}
@@ -145,11 +151,13 @@ export default function ProcurementModule() {
         </div>
       </div>
 
+      {poNotice && <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">{poNotice}</div>}
+
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 text-xs">
         <button
           type="button"
-          onClick={() => setActiveTab('pemasok')}
+          onClick={() => pilihTab('pemasok')}
           className={`pb-3 px-3 font-semibold transition-colors border-b-2 flex items-center gap-2 cursor-pointer ${
             activeTab === 'pemasok'
               ? 'border-blue-600 text-blue-700 font-bold'
@@ -162,7 +170,7 @@ export default function ProcurementModule() {
 
         <button
           type="button"
-          onClick={() => setActiveTab('po')}
+          onClick={() => pilihTab('po')}
           className={`pb-3 px-3 font-semibold transition-colors border-b-2 flex items-center gap-2 cursor-pointer ${
             activeTab === 'po'
               ? 'border-blue-600 text-blue-700 font-bold'
@@ -217,6 +225,8 @@ export default function ProcurementModule() {
                   <span className="text-2xs text-slate-500 block">Skor Evaluasi:</span>
                   <span className="font-extrabold text-blue-700 text-sm">{p.skorEvaluasi}/100</span>
                 </div>
+                {bolehKelolaPemasok && <button type="button" className="mt-3 text-xs text-blue-700 underline"
+                  onClick={() => { setEditSupplierId(p.id); setSupplierForm(p); setPoNotice(null); setIsModalOpen(true); }}>Ubah pemasok</button>}
                 <div className="text-right text-2xs text-slate-500">
                   Audit: {p.tanggalEvaluasiTerakhir}
                 </div>
@@ -238,7 +248,7 @@ export default function ProcurementModule() {
                 <th className="py-3 px-4">Tanggal PO</th>
                 <th className="py-3 px-4">Estimasi Tiba</th>
                 <th className="py-3 px-4">Total Nilai Transaksi</th>
-                <th className="py-3 px-4">Status & Verifikasi PJT</th>
+                <th className="py-3 px-4">Status & Persetujuan Purchasing</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -266,6 +276,12 @@ export default function ProcurementModule() {
                       {po.status}
                     </span>
                     <div className="text-2xs text-slate-500 mt-1">{po.catatanPJT}</div>
+                    {bolehApprove && po.status !== 'Tiba di Gudang' && (
+                      <button type="button" disabled={statusSending} className="mt-2 text-blue-700 underline disabled:opacity-50"
+                        onClick={() => void ubahStatus(po, po.status === 'Diajukan' ? 'Disetujui Purchasing' : po.status === 'Disetujui PJT' || po.status === 'Disetujui Purchasing' ? 'Dalam Pengiriman' : 'Tiba di Gudang')}>
+                        {po.status === 'Diajukan' ? 'Setujui PO' : po.status === 'Disetujui PJT' || po.status === 'Disetujui Purchasing' ? 'Tandai dalam pengiriman' : 'Tandai tiba di gudang'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -286,6 +302,7 @@ export default function ProcurementModule() {
             </p>
 
             <form onSubmit={handleSaveSupplier} className="space-y-3 text-xs">
+              {poNotice && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-800">{poNotice}</div>}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Nama Perusahaan Pemasok / Prinsipal</label>
                 <input
@@ -335,6 +352,16 @@ export default function ProcurementModule() {
                 />
               </div>
 
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Status evaluasi pemasok</label>
+                <select value={supplierForm.statusAuditMutu} onChange={(e) => setSupplierForm({ ...supplierForm, statusAuditMutu: e.target.value as PemasokAlkes['statusAuditMutu'] })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                  <option value="Perlu Re-evaluasi">Perlu Re-evaluasi</option>
+                  <option value="Terkualifikasi">Terkualifikasi</option>
+                  <option value="Ditangguhkan">Ditangguhkan</option>
+                </select>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Skor Evaluasi (0 - 100)</label>
@@ -378,102 +405,11 @@ export default function ProcurementModule() {
         </div>
       )}
 
-      {/* Modal Add PO */}
       {isPoModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg p-6 animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="font-bold text-base text-slate-900 mb-1">
-              Buat Purchase Order Alkes Resmi
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              Diteruskan ke Penanggung Jawab Teknis untuk verifikasi legalitas izin impor/produksi.
-            </p>
-
-            <form onSubmit={handleSavePO} className="space-y-3 text-xs">
-              {poNotice && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800 font-medium">
-                  {poNotice}
-                </div>
-              )}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Pilih Pemasok Terkualifikasi</label>
-                <select
-                  value={poForm.pemasokId || pemasokList[0]?.id || ''}
-                  onChange={(e) => setPoForm({ ...poForm, pemasokId: e.target.value })}
-                  disabled={pemasokList.length === 0}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
-                >
-                  {pemasokList.length === 0 ? (
-                    <option value="">Belum ada pemasok terkualifikasi</option>
-                  ) : pemasokList.map(p => (
-                    <option key={p.id} value={p.id}>{p.namaPemasok} ({p.negara})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Tanggal PO</label>
-                  <input
-                    type="date"
-                    value={poForm.tanggalPO}
-                    onChange={(e) => setPoForm({ ...poForm, tanggalPO: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Estimasi Tiba di Gudang</label>
-                  <input
-                    type="date"
-                    value={poForm.estimasiTiba}
-                    onChange={(e) => setPoForm({ ...poForm, estimasiTiba: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Total Nilai Pembelian (Rp)</label>
-                <input
-                  type="number"
-                  required
-                  min={1000}
-                  value={poForm.totalNilai}
-                  onChange={(e) => setPoForm({ ...poForm, totalNilai: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Catatan PJT & Persyaratan Dokumen</label>
-                <input
-                  type="text"
-                  value={poForm.catatanPJT}
-                  onChange={(e) => setPoForm({ ...poForm, catatanPJT: e.target.value })}
-                  placeholder="Wajib melampirkan COA, sertifikat kalibrasi & izin edar..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setPoNotice(null); setIsPoModalOpen(false); }}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={pemasokList.length === 0}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-xl font-semibold cursor-pointer shadow-xs transition-colors"
-                >
-                  Terbitkan Purchase Order
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <PengajuanPOModal sumber="purchasing" onClose={() => setIsPoModalOpen(false)} onSaved={(po) => {
+          setIsPoModalOpen(false);
+          setPoNotice(`Pengajuan ${po.nomorPO} tersimpan di server dengan status ${po.status}.`);
+        }} />
       )}
 
     </div>

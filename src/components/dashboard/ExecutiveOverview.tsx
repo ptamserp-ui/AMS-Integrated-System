@@ -276,7 +276,7 @@ export default function ExecutiveOverview({
               Executive Dashboard & Pemantauan Divisi
             </h1>
             <p className="text-xs text-blue-100 max-w-3xl leading-relaxed">
-              Pusat komando eksekutif untuk memantau performa bisnis dan tiga divisi utama: Commercial, Operations, serta Support.
+              Pusat komando eksekutif untuk memantau Sales &amp; Marketing, Operations, serta Support.
             </p>
           </div>
 
@@ -550,7 +550,7 @@ export default function ExecutiveOverview({
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="px-2.5 py-1 rounded-full text-2xs font-bold bg-blue-100 text-blue-800">
-                  Commercial · Sales & Marketing
+                  Sales &amp; Marketing
                 </span>
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Normal Aktif" />
               </div>
@@ -573,7 +573,7 @@ export default function ExecutiveOverview({
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-600">
               {bolehAksesModul('sales-marketing', aksesEfektif) ? (
-                <>Buka Modul Komersial <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" /></>
+                <>Buka Sales &amp; Marketing <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" /></>
               ) : (
                 <span className="text-slate-500 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Akses Terbatas</span>
               )}
@@ -620,7 +620,7 @@ export default function ExecutiveOverview({
             </div>
           </div>
 
-          {/* Fungsi Commercial: Regulatory Affairs & PJT */}
+          {bolehAksesModul('ra-pjt', aksesEfektif) && (
           <div 
             onClick={() => bukaModulJikaDiizinkan('ra-pjt')}
             className={`bg-white p-5 rounded-2xl border border-slate-200 shadow-xs transition-all group flex flex-col justify-between ${
@@ -662,7 +662,8 @@ export default function ExecutiveOverview({
             </div>
           </div>
 
-          {/* Fungsi Commercial: Quality Assurance & ISO 13485 */}
+          )}
+          {bolehAksesModul('qa-mutu', aksesEfektif) && (
           <div 
             onClick={() => bukaModulJikaDiizinkan('qa-mutu')}
             className={`bg-white p-5 rounded-2xl border border-slate-200 shadow-xs transition-all group flex flex-col justify-between ${
@@ -702,6 +703,7 @@ export default function ExecutiveOverview({
             </div>
           </div>
 
+          )}
           {/* Fungsi Operations: Manufacturing CPAKB */}
           <div 
             onClick={() => bukaModulJikaDiizinkan('produksi-cpakb')}

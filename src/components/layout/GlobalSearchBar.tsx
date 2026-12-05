@@ -19,6 +19,7 @@ export interface SearchNavigationTarget {
   salesSubTab?: SalesTab;
   itSubTab?: ITSubTabId;
   gudangTab?: GudangTabId;
+  purchasingTab?: 'pemasok' | 'po';
 }
 
 interface GlobalSearchBarProps {
@@ -222,7 +223,8 @@ export default function GlobalSearchBar({
       moduleId: item.moduleId,
       salesSubTab: item.salesSubTab,
       itSubTab: item.itSubTab,
-      gudangTab: item.gudangTab
+      gudangTab: item.gudangTab,
+      purchasingTab: item.purchasingTab
     });
   };
 

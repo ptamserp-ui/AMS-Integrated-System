@@ -1,4 +1,4 @@
-export type DivisionId = 'commercial' | 'operations' | 'support';
+export type DivisionId = 'operations' | 'support';
 
 export type ModuleId =
   // 1. Regulatory Affairs
@@ -707,8 +707,29 @@ export interface PurchaseOrderAlkes {
   tanggalPO: string;
   estimasiTiba: string;
   totalNilai: number;
-  status: 'Diajukan' | 'Disetujui PJT' | 'Dalam Pengiriman' | 'Tiba di Gudang';
+  status: 'Diajukan' | 'Disetujui Purchasing' | 'Disetujui PJT' | 'Dalam Pengiriman' | 'Tiba di Gudang';
   catatanPJT: string;
+  sumberPengajuan?: 'sales' | 'gudang' | 'purchasing';
+  pengajuId?: string;
+  namaProduk?: string;
+  kodeSKU?: string;
+  jumlahUnit?: number;
+  hargaSatuan?: number;
+  riwayatStatus?: { status: PurchaseOrderAlkes['status']; actorId: string; waktu: string }[];
+}
+
+export interface PengajuanPurchaseOrder {
+  id: string;
+  sumber: 'sales' | 'gudang' | 'purchasing';
+  pemasokId: string;
+  tanggalPO: string;
+  estimasiTiba: string;
+  totalNilai: number;
+  catatanPJT: string;
+  namaProduk: string;
+  kodeSKU?: string;
+  jumlahUnit: number;
+  hargaSatuan: number;
 }
 
 // 8. Sales & Marketing

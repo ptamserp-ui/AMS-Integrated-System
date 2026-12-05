@@ -68,6 +68,8 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
   let employeeToken = '';
   let payrollToken = '';
   let pjtToken = '';
+  let salesToken = '';
+  let gudangToken = '';
 
   async function request<T>(
     endpoint: string,
@@ -203,7 +205,9 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     for (const [username, roleId, employeeId] of [
       ['staf.test', 'karyawan', 'EMP-01'],
       ['payroll.test', 'payroll_manager', ''],
-      ['pjt.test', 'pjt', '']
+      ['pjt.test', 'pjt', ''],
+      ['sales.test', 'sales_manager', 'EMP-02'],
+      ['gudang.test', 'kepala_gudang', '']
     ]) {
       expect((await request('/api/rbac/users', 'POST', developerToken, {
         username, roleId, employeeId, fullName: username, password: 'TestPassword123!'
@@ -219,6 +223,8 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     employeeToken = await login('staf.test');
     payrollToken = await login('payroll.test');
     pjtToken = await login('pjt.test');
+    salesToken = await login('sales.test');
+    gudangToken = await login('gudang.test');
   }, 30000);
 
   afterAll(async () => {
@@ -239,6 +245,78 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     if (modulesLink && fs.existsSync(modulesLink)) fs.unlinkSync(modulesLink);
     if (tempDir && fs.existsSync(tempDir)) fs.rmSync(tempDir, { recursive: true, force: true });
   }, 10000);
+
+  it('menerima pengajuan Sales dan Gudang tanpa memberi hak menimpa atau menyetujui PO', async () => {
+    const supplier = { id: 'SUP-PO-TEST', namaPemasok: 'Pemasok Tes', statusAuditMutu: 'Terkualifikasi' };
+    expect((await request('/api/sync/keys/pemasok', 'PUT', developerToken, { value: [supplier] })).status).toBe(200);
+    const input = {
+      id: 'PO-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      sumber: 'sales',
+      pemasokId: supplier.id,
+      tanggalPO: '2026-12-05',
+      estimasiTiba: '2026-12-20',
+      jumlahUnit: 3,
+      hargaSatuan: 500,
+      totalNilai: 1500,
+      namaProduk: 'Produk Tes',
+      catatanPJT: 'Kebutuhan dari forecasting'
+    };
+    expect((await request('/api/purchase-orders', 'POST', employeeToken, input)).status).toBe(403);
+    expect((await request('/api/purchase-orders', 'POST', salesToken, { ...input, pemasokId: 'tidak-ada' })).status).toBe(400);
+    expect((await request('/api/purchase-orders', 'POST', salesToken, { ...input, status: 'Disetujui PJT', totalNilai: 1 })).status).toBe(400);
+    const created = await request<{ po: { id: string; status: string; namaPemasok: string; jumlahUnit: number } }>(
+      '/api/purchase-orders', 'POST', salesToken, { ...input, status: 'Disetujui PJT', namaPemasok: 'dipalsukan' }
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.po).toMatchObject({ id: input.id, status: 'Diajukan', namaPemasok: supplier.namaPemasok, jumlahUnit: 3 });
+    expect((await request('/api/purchase-orders', 'POST', salesToken, input)).status).toBe(200);
+    expect((await request('/api/purchase-orders', 'POST', salesToken, { ...input, jumlahUnit: 4, totalNilai: 2000 })).status).toBe(409);
+
+    const gudangInput = { ...input, id: 'PO-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', sumber: 'gudang' };
+    expect((await request('/api/purchase-orders', 'POST', gudangToken, gudangInput)).status).toBe(201);
+    expect((await request('/api/purchase-orders', 'POST', salesToken, gudangInput)).status).toBe(403);
+    expect((await request('/api/sync/keys/pemasok', 'PUT', gudangToken, { value: [supplier] })).status).toBe(403);
+    expect((await request('/api/sync/keys/pemasok', 'PUT', developerToken, { value: [] })).status).toBe(403);
+    expect((await request('/api/sync/purge-dummy', 'POST', developerToken, { deletes: ['pemasok'] })).status).toBe(403);
+    const parallelInputs = [
+      { ...input, id: 'PO-cccccccc-cccc-4ccc-8ccc-cccccccccccc' },
+      { ...input, id: 'PO-dddddddd-dddd-4ddd-8ddd-dddddddddddd' }
+    ];
+    const concurrent = await Promise.all(parallelInputs.map((item) => request('/api/purchase-orders', 'POST', salesToken, item)));
+    for (let i = 0; i < concurrent.length; i++) {
+      expect([201, 409]).toContain(concurrent[i].status);
+      if (concurrent[i].status === 409) {
+        expect((await request('/api/purchase-orders', 'POST', salesToken, parallelInputs[i])).status).toBe(201);
+      }
+    }
+    for (const token of [salesToken, gudangToken, pjtToken, developerToken]) {
+      expect((await request('/api/sync/keys/purchase_order', 'PUT', token, { value: [] })).status).toBe(403);
+      expect((await request('/api/sync/keys/purchase_order', 'DELETE', token)).status).toBe(403);
+      expect((await request('/api/sync/batch', 'POST', token, { updates: { purchase_order: [] } })).status).toBe(403);
+    }
+    expect((await request('/api/sync/purge-dummy', 'POST', developerToken, { deletes: ['purchase_order'] })).status).toBe(403);
+    const transition = { expectedStatus: 'Diajukan', status: 'Disetujui Purchasing' };
+    const path = `/api/purchase-orders/${input.id}/status`;
+    expect((await request(path, 'POST', gudangToken, transition)).status).toBe(403);
+    expect((await request(path, 'POST', salesToken, transition)).status).toBe(403);
+    expect((await request(path, 'POST', pjtToken, { ...transition, status: 'Tiba di Gudang' })).status).toBe(409);
+    expect((await request('/api/sync/keys/pemasok', 'PUT', developerToken, { value: [{ ...supplier, statusAuditMutu: 'Ditangguhkan' }] })).status).toBe(200);
+    expect((await request(path, 'POST', pjtToken, transition)).status).toBe(409);
+    expect((await request('/api/sync/keys/pemasok', 'PUT', developerToken, { value: [supplier] })).status).toBe(200);
+    expect((await request(path, 'POST', pjtToken, transition)).status).toBe(200);
+    expect((await request(path, 'POST', pjtToken, transition)).status).toBe(409);
+    expect((await request('/api/purchase-orders', 'POST', salesToken, input)).status).toBe(200);
+    const state = await request<SyncState>('/api/sync/state', 'GET', gudangToken);
+    expect(state.body.entries.purchase_order.value).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: input.id, status: 'Disetujui Purchasing', riwayatStatus: expect.arrayContaining([
+        expect.objectContaining({ status: 'Diajukan' }), expect.objectContaining({ status: 'Disetujui Purchasing' })
+      ]) }),
+      expect.objectContaining({ id: gudangInput.id, status: 'Diajukan' })
+    ]));
+    for (const item of parallelInputs) {
+      expect(state.body.entries.purchase_order.value).toEqual(expect.arrayContaining([expect.objectContaining({ id: item.id })]));
+    }
+  });
 
   it('memverifikasi identitas antrean sebelum membaca atau mengirim data dan media', async () => {
     const auth = await request<{

@@ -66,6 +66,10 @@ export function isValidSyncKey(key: string): boolean {
   return VALID_KEY_PATTERN.test(key);
 }
 
+function dipertahankanSaatReset(key: string): boolean {
+  return isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok';
+}
+
 export function mapSyncKeyToResource(key: string): RbacResourceId {
   if (key.startsWith('website_')) return 'website';
   if (key === 'izin_edar' || key === 'sertifikat') return 'ra-pjt';
@@ -155,6 +159,11 @@ export function canReadSyncKey(role: RoleDefinition, key: string, employeeId?: s
   if (isLegacyRbacSyncKey(key)) return false;
   if (PUBLIC_SYNC_KEYS.has(key)) return true;
   if (role.id === 'developer_it_support') return true;
+  if (key === 'purchase_order' || key === 'pemasok') {
+    return ['purchasing-procurement', 'sales-marketing', 'gudang-logistik'].some(
+      (resource) => role.permissions[resource as RbacResourceId]?.includes('view')
+    );
+  }
   if (isHrisPersonalSyncKey(key)) {
     if (HRIS_ALL_RECORDS_ROLE_IDS.has(role.id)) {
       return role.permissions['hrd-pelatihan']?.includes('view') ?? false;
@@ -296,6 +305,11 @@ export function mergeSelfServiceSyncValue(
 }
 
 export function canWriteSyncKey(role: RoleDefinition, key: string): boolean {
+  if (key === 'purchase_order') return false;
+  if (key === 'pemasok') {
+    const izin = role.permissions['purchasing-procurement'] ?? [];
+    return izin.includes('view') && izin.includes('create') && izin.includes('update');
+  }
   if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE || isFinanceSyncKey(key)) return false;
   // Log audit operasional dicatat otomatis saat user sah beraktivitas di modulnya
   if (key === 'audit_trail') return true;
@@ -341,6 +355,7 @@ export function canWriteSyncKey(role: RoleDefinition, key: string): boolean {
 }
 
 export function canDeleteSyncKey(role: RoleDefinition, key: string): boolean {
+  if (key === 'purchase_order' || key === 'pemasok') return false;
   if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE || isFinanceSyncKey(key)) return false;
   if (isHrisPersonalSyncKey(key)) {
     if (role.id === 'developer_it_support') return true;
@@ -767,14 +782,14 @@ export class ServerDataSyncStore {
     }
     const keyVersions = { ...this.state.keyVersions };
     for (const [key, entry] of Object.entries(this.state.entries)) {
-      if (!isFinanceSyncKey(key)) {
+      if (!dipertahankanSaatReset(key)) {
         keyVersions[key] = (keyVersions[key] ?? entry.version) + 1;
       }
     }
     const nextState: AppStateDatabase = {
       ...this.state,
       entries: Object.fromEntries(
-        Object.entries(this.state.entries).filter(([key]) => isFinanceSyncKey(key))
+        Object.entries(this.state.entries).filter(([key]) => dipertahankanSaatReset(key))
       ),
       keyVersions,
       revision: this.state.revision + 1
@@ -793,6 +808,7 @@ export class ServerDataSyncStore {
     for (const [key, item] of Object.entries(cloudEntries)) {
       if (!isValidSyncKey(key) || isLegacyRbacSyncKey(key) || !item || item.value === undefined) continue;
       const existing = entries[key];
+      if (key === 'purchase_order' && existing) continue;
       if (key === KUNCI_RFQ_WEBSITE) {
         const gabungan = gabungkanRfqWebsite(existing?.value, item.value);
         if (existing && Array.isArray(existing.value) && gabungan.length === existing.value.length) continue;

@@ -28,7 +28,7 @@ import {
 import { tambahJejakPergerakan, verifikasiRantaiHash } from '../../src/utils/gudang';
 import { bolehAksesModul as bolehAksesModulUi, SEMUA_ID_MODUL } from '../../src/utils/hakAkses';
 import { bolehAksesModul as bolehAksesModulSesi } from '../../src/utils/autentikasi';
-import { ALL_TABS, DIVISION_ORDER } from '../../src/components/layout/Navbar';
+import { ALL_TABS, DIVISION_ORDER, MAIN_MENU } from '../../src/components/layout/Navbar';
 import {
   PUBLIC_SYNC_KEYS,
   ServerDataSyncStore,
@@ -822,6 +822,23 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     }
   });
 
+  it('mempertahankan PO dan pemasok saat reset dan tidak menimpa PO server dari cloud', () => {
+    const dir = createTempDir();
+    const store = new ServerDataSyncStore(dir);
+    const po = [{ id: 'PO-TERCATAT', status: 'Diajukan' }];
+    const pemasok = [{ id: 'SUP-TERCATAT' }];
+    store.setBatch({ purchase_order: po, pemasok }, [], 'purchasing');
+    const versions = store.getVersions(['purchase_order', 'pemasok']);
+    expect(store.hydrateFromCloud({
+      purchase_order: { value: [{ id: 'PO-LAMA', status: 'Tiba di Gudang' }], version: 999, updatedAt: '2099-01-01T00:00:00.000Z' }
+    }).appliedKeys).not.toContain('purchase_order');
+    store.resetAll(store.getRevision());
+    const reloaded = new ServerDataSyncStore(dir);
+    expect(reloaded.getEntry('purchase_order')?.value).toEqual(po);
+    expect(reloaded.getEntry('pemasok')?.value).toEqual(pemasok);
+    expect(reloaded.getVersions(['purchase_order', 'pemasok'])).toEqual(versions);
+  });
+
   it('mapSyncKeyToResource, canWriteSyncKey, dan canDeleteSyncKey menegakkan batas RBAC dengan tepat', () => {
     expect(mapSyncKeyToResource('izin_edar')).toBe('ra-pjt');
     expect(mapSyncKeyToResource('keuangan_jurnal')).toBe('finance-akuntansi');
@@ -891,6 +908,43 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     expect(canReadSyncKey(developerRole, 'keuangan_jurnal')).toBe(true);
     expect(canWriteSyncKey(developerRole, 'keuangan_jurnal')).toBe(false);
     expect(canDeleteSyncKey(developerRole, 'keuangan_jurnal')).toBe(false);
+  });
+
+  it('menempatkan Sales di menu utama dan menolak akses modul Commercial yang diarsipkan', () => {
+    expect(DIVISION_ORDER).toEqual(['operations', 'support']);
+    expect(MAIN_MENU).toContainEqual({ kind: 'tab', id: 'sales-marketing' });
+    expect(ALL_TABS.find((tab) => tab.id === 'sales-marketing')?.group).toBeUndefined();
+    expect(ALL_TABS.find((tab) => tab.id === 'purchasing-procurement')?.group).toBe('operations');
+    expect(SEMUA_ID_MODUL).toContain('purchasing-procurement');
+    expect(bolehAksesModulSesi({ permissions: { 'purchasing-procurement': ['view'] } }, 'purchasing-procurement')).toBe(true);
+    for (const id of ['product-catalog', 'ra-pjt', 'qa-mutu', 'pms-vigilance'] as const) {
+      expect(ALL_TABS.some((tab) => tab.id === id)).toBe(false);
+      expect(SEMUA_ID_MODUL).not.toContain(id);
+      expect(bolehAksesModulUi(id, { aksesPenuh: true, modulDiizinkan: [id] })).toBe(false);
+      expect(bolehAksesModulSesi({ permissions: { [id]: ['view'] } }, id)).toBe(false);
+    }
+    expect(bolehAksesModulUi('sales-marketing', { aksesPenuh: false, modulDiizinkan: ['sales-marketing'] })).toBe(true);
+  });
+
+  it('mempertahankan izin data bersama untuk Sales, audit QC, dan recall gudang', () => {
+    const role: RoleDefinition = {
+      id: 'shared-integration',
+      name: 'Shared Integration',
+      description: 'Data bersama modul aktif',
+      isSystem: false,
+      permissions: {
+        'sales-marketing': ['view'],
+        'product-catalog': ['view'],
+        'ra-pjt': ['view'],
+        'qc-inspeksi': ['view', 'update'],
+        'pms-vigilance': ['view', 'create']
+      },
+      updatedAt: '2026-12-05T00:00:00.000Z'
+    };
+    expect(canReadSyncKey(role, 'product_catalog')).toBe(true);
+    expect(canReadSyncKey(role, 'izin_edar')).toBe(true);
+    expect(canWriteSyncKey(role, 'audit_internal_iso')).toBe(true);
+    expect(canWriteSyncKey(role, 'penarikan_produk')).toBe(true);
   });
 
   it('menonaktifkan koleksi RBAC lama agar akun dan role hanya tersimpan di RBAC server', () => {

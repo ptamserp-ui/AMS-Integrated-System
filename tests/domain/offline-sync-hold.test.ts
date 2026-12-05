@@ -167,6 +167,40 @@ describe('perlindungan antrean offline saat akses berubah', () => {
     vi.restoreAllMocks();
   });
 
+  it('menerapkan respons PO setelah pesan realtime dari tab sendiri tanpa menimpa versi tab lain yang lebih baru', async () => {
+    manager.connectRealtimeSync(session.token);
+    const socket = FakeSocket.instances.at(-1)!;
+    const input = {
+      id: 'PO-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      sumber: 'sales' as const,
+      pemasokId: 'SUP-1',
+      tanggalPO: '2026-12-05',
+      estimasiTiba: '2026-12-06',
+      totalNilai: 100,
+      namaProduk: 'Produk uji',
+      jumlahUnit: 1,
+      hargaSatuan: 100,
+      catatanPJT: 'Produk uji'
+    };
+    const po = { ...input, status: 'Diajukan' };
+    let newerUpdate = false;
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const clientId = new Headers(init?.headers).get('X-Sync-Client-Id');
+      expect(clientId).toBeTruthy();
+      socket.message({ type: 'sync:update', key: 'purchase_order', value: [po], version: 1, sourceClientId: clientId });
+      if (newerUpdate) {
+        socket.message({ type: 'sync:update', key: 'purchase_order', value: [{ ...po, status: 'Disetujui Purchasing' }], version: 2, sourceClientId: 'tab-lain' });
+      }
+      return Response.json({ po, entry: { value: [po], version: 1 }, revision: 1 });
+    }));
+
+    await manager.ajukanPurchaseOrder(input);
+    expect(manager.getPurchaseOrder()).toEqual([po]);
+    newerUpdate = true;
+    await manager.ajukanPurchaseOrder(input);
+    expect(manager.getPurchaseOrder()).toEqual([{ ...po, status: 'Disetujui Purchasing' }]);
+  });
+
   it('mengirim daftar kode akun lengkap melalui antrean HTTP dan menerima pembaruan server', async () => {
     const financeSession: SesiLogin = { ...session, permissions: { overview: ['view'], 'finance-akuntansi': ['view', 'update'] } };
     setSession(financeSession);

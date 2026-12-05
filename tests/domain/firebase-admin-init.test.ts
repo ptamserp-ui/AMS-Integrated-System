@@ -34,7 +34,7 @@ function generateEphemeralRsaPrivateKeyPem(): string {
   return privateKey;
 }
 
-describe('Firebase Admin SDK & Named Firestore Database (Windows VPS)', () => {
+describe('Firebase Admin SDK & Named Firestore Database', () => {
   const tempDirs: string[] = [];
 
   afterEach(async () => {

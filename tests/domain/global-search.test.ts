@@ -21,6 +21,9 @@ const SAMPLE_COLLECTIONS: Record<string, unknown[]> = {
       keterangan: 'Pembayaran pengadaan monitor pasien'
     }
   ],
+  penjualan: [
+    { id: 'SO-01', namaAlkes: 'Patient Monitor Multiparameter', nomorPesanan: 'SO-2026-001' }
+  ],
   hris_karyawan: [
     {
       id: 'EMP-01',
@@ -48,12 +51,12 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
       collections: SAMPLE_COLLECTIONS,
       aksesAktif: {
         aksesPenuh: true,
-        modulDiizinkan: ['ra-pjt', 'finance-akuntansi', 'hrd-pelatihan', 'it-traceability']
+        modulDiizinkan: ['ra-pjt', 'finance-akuntansi', 'sales-marketing', 'hrd-pelatihan', 'it-traceability']
       }
     });
 
     expect(hasil.totalAllowedMatches).toBe(1);
-    expect(hasil.results.map((r) => r.collectionKey)).toEqual(['izin_edar']);
+    expect(hasil.results.map((r) => r.collectionKey)).toEqual(['penjualan']);
     expect(hasil.hasRestrictedMatches).toBe(false);
     expect(hasil.restrictedMatchCount).toBe(0);
     expect(hasil.notificationMessage).toBeNull();
@@ -87,18 +90,19 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
       collections: SAMPLE_COLLECTIONS,
       aksesAktif: {
         aksesPenuh: false,
-        modulDiizinkan: ['ra-pjt']
+        modulDiizinkan: ['ra-pjt', 'sales-marketing']
       },
       sesi: {
         permissions: {
-          'ra-pjt': ['view']
+          'ra-pjt': ['view'],
+          'sales-marketing': ['view']
         }
       }
     });
 
     expect(hasil.totalAllowedMatches).toBe(1);
     expect(hasil.results).toHaveLength(1);
-    expect(hasil.results[0]?.moduleId).toBe('ra-pjt');
+    expect(hasil.results[0]?.moduleId).toBe('sales-marketing');
     expect(hasil.hasRestrictedMatches).toBe(false);
     expect(hasil.restrictedMatchCount).toBe(0);
     expect(hasil.notificationMessage).toBeNull();

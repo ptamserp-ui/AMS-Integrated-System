@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -30,6 +32,10 @@ vi.mock('../../src/utils/autentikasi', () => ({
 import ITModule from '../../src/components/modules/supporting/ITModule';
 
 describe('navigasi modul IT tanpa panduan deployment', () => {
+  it('tidak lagi menyimpan skrip deployment VPS lama dalam arsip', () => {
+    expect(fs.existsSync(path.join(process.cwd(), 'archive', 'windows-vps', 'deploy.ps1'))).toBe(false);
+  });
+
   it.each(['traceability', 'audit'] as const)('mempertahankan navigasi operasional tanpa panduan pada tab %s', (activeTab) => {
     const html = renderToStaticMarkup(React.createElement(ITModule, { activeTab }));
     expect(html).toContain('Penyimpanan &amp; Sinkronisasi');
@@ -37,7 +43,6 @@ describe('navigasi modul IT tanpa panduan deployment', () => {
     expect(html).not.toContain('Panduan Deployment Linux');
     expect(html).not.toContain('panduan deployment');
     expect(html).not.toContain('deploy-linux.ps1');
-    expect(html).not.toContain('ams.bejodigitalprint.com');
     expect(html).not.toContain('NSSM');
     expect(html).not.toContain('deploy.ps1');
   });

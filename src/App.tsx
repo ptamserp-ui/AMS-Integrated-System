@@ -33,20 +33,16 @@ const ExecutiveOverview = lazy(() => import('./components/dashboard/ExecutiveOve
 const TraceabilityModal = lazy(() => import('./components/traceability/TraceabilityModal'));
 const PrintModal = lazy(() => import('./components/common/PrintModal'));
 const HalamanDepan = lazy(() => import('./components/modules/website/site/HalamanDepan'));
-const RegulatoryModule = lazy(() => import('./components/modules/regulatory/RegulatoryModule'));
-const QAModule = lazy(() => import('./components/modules/regulatory/QAModule'));
 const QCModule = lazy(() => import('./components/modules/regulatory/QCModule'));
 const WarehouseModule = lazy(() => import('./components/modules/operations/WarehouseModule'));
 const ServiceModule = lazy(() => import('./components/modules/operations/ServiceModule'));
 const ProductionModule = lazy(() => import('./components/modules/operations/ProductionModule'));
 const ProcurementModule = lazy(() => import('./components/modules/operations/ProcurementModule'));
 const SalesModule = lazy(() => import('./components/modules/commercial/SalesModule'));
-const PMSModule = lazy(() => import('./components/modules/commercial/PMSModule'));
 const HRDModule = lazy(() => import('./components/modules/supporting/HRDModule'));
 const ITModule = lazy(() => import('./components/modules/supporting/ITModule'));
 const DokumenInternalModule = lazy(() => import('./components/modules/supporting/DokumenInternalModule'));
 const WebsiteModule = lazy(() => import('./components/modules/website/WebsiteModule'));
-const ProductCatalogModule = lazy(() => import('./components/modules/commercial/ProductCatalogModule'));
 
 function PemuatModul({ layarPenuh = false }: { layarPenuh?: boolean }) {
   return (
@@ -255,6 +251,7 @@ function Dasbor({
   });
   const [itSubTab, setItSubTab] = useState<ITSubTabId>('traceability');
   const [salesSubTab, setSalesSubTab] = useState<SalesTab>('order');
+  const [purchasingTab, setPurchasingTab] = useState<'pemasok' | 'po'>('pemasok');
   const [isTraceabilityOpen, setIsTraceabilityOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [showComplianceBanner, setShowComplianceBanner] = useState(true);
@@ -358,6 +355,7 @@ function Dasbor({
           if (target.salesSubTab) setSalesSubTab(target.salesSubTab);
           if (target.itSubTab) setItSubTab(target.itSubTab);
           if (target.gudangTab) setGudangTabAwal(target.gudangTab);
+          if (target.purchasingTab) setPurchasingTab(target.purchasingTab);
           setActiveTab(target.moduleId);
         }}
       />
@@ -458,15 +456,13 @@ function Dasbor({
             {/* Website */}
             {activeTab === 'website' && <WebsiteModule currentRole={currentRole} sesi={sesi} />}
 
-            {/* Regulatory Affairs */}
-            {activeTab === 'ra-pjt' && <RegulatoryModule />}
-            {activeTab === 'qa-mutu' && <QAModule />}
             {activeTab === 'qc-inspeksi' && <QCModule />}
 
             {/* Operations & Technical */}
             {activeTab === 'gudang-logistik' && (
               <WarehouseModule
                 currentRole={currentRole}
+                sesi={sesi}
                 initialTab={gudangTabAwal}
                 onOpenPrintModal={() => setIsPrintModalOpen(true)}
                 onNavigateModule={(mod) => setActiveTab(mod)}
@@ -474,10 +470,9 @@ function Dasbor({
             )}
             {activeTab === 'teknisi-service' && <ServiceModule />}
             {activeTab === 'produksi-cpakb' && <ProductionModule />}
-            {activeTab === 'purchasing-procurement' && <ProcurementModule />}
+            {activeTab === 'purchasing-procurement' && <ProcurementModule sesi={sesi} initialTab={purchasingTab} onTabChange={setPurchasingTab} />}
 
             {/* Sales & Marketing */}
-            {activeTab === 'product-catalog' && <ProductCatalogModule currentRole={currentRole} sesi={sesi} />}
             {activeTab === 'sales-marketing' && (
               <SalesModule
                 currentRole={currentRole}
@@ -487,14 +482,6 @@ function Dasbor({
                 onBuatQuotationUntukPelanggan={(pel) => {
                   setQuotationPelangganAwal(pel);
                   setActiveTab('dokumen-internal');
-                }}
-              />
-            )}
-            {activeTab === 'pms-vigilance' && (
-              <PMSModule
-                onBukaRecallGudang={() => {
-                  setGudangTabAwal('recall');
-                  setActiveTab('gudang-logistik');
                 }}
               />
             )}

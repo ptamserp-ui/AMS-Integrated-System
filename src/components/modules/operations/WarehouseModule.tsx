@@ -33,6 +33,7 @@ const KarantinaRecallTab = lazy(() => import('./gudang/KarantinaRecallTab'));
 const GerbangPemerintahTab = lazy(() => import('./gudang/GerbangPemerintahTab'));
 const MasterDataErpTab = lazy(() => import('./gudang/MasterDataErpTab'));
 import { chipFilter } from '../../ui';
+import { punyaIzin, type SesiLogin } from '../../../utils/autentikasi';
 import {
   GudangTabId,
   TANGGAL_ACUAN_BENIH,
@@ -42,6 +43,7 @@ import {
 
 interface WarehouseModuleProps {
   currentRole?: UserRole;
+  sesi: SesiLogin;
   initialTab?: GudangTabId;
   onOpenPrintModal?: () => void;
   onNavigateModule?: (mod: ModuleId) => void;
@@ -70,6 +72,7 @@ const DAFTAR_TAB: {
 
 export default function WarehouseModule({
   currentRole = 'kepala_gudang',
+  sesi,
   initialTab,
   onOpenPrintModal,
   onNavigateModule
@@ -251,6 +254,8 @@ export default function WarehouseModule({
         {activeTab === 'optimasi' && (
           <OptimasiStokTab
             dariAcuan={dariAcuan}
+            bolehAjukanPO={punyaIzin(sesi, 'gudang-logistik', 'create')}
+            bolehBukaPurchasing={punyaIzin(sesi, 'purchasing-procurement', 'view')}
             onNavigateModule={onNavigateModule}
             onPerubahanData={picuSegarkan}
           />

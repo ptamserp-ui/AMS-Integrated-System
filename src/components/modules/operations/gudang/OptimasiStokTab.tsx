@@ -27,13 +27,16 @@ import {
   ShoppingCart,
   TrendingDown
 } from 'lucide-react';
-import { Badge, Modal, Panel, Stat, chipFilter, formatRupiah, inputClass, labelClass, tombolPrimerGudang, tombolSekunder, type Tone } from '../../../ui';
+import { Badge, Modal, Panel, Stat, chipFilter, inputClass, labelClass, tombolPrimerGudang, tombolSekunder, type Tone } from '../../../ui';
 import { toneStatusStok } from './ui';
+import PengajuanPOModal from '../PengajuanPOModal';
 
 interface Props {
   dariAcuan: Date;
   onNavigateModule?: (mod: ModuleId) => void;
   onPerubahanData: () => void;
+  bolehAjukanPO?: boolean;
+  bolehBukaPurchasing?: boolean;
 }
 
 const toneRop = (status: 'Aman' | 'Perlu Pesan' | 'Kritis'): Tone => {
@@ -45,7 +48,9 @@ const toneRop = (status: 'Aman' | 'Perlu Pesan' | 'Kritis'): Tone => {
 export default function OptimasiStokTab({
   dariAcuan,
   onNavigateModule,
-  onPerubahanData
+  onPerubahanData,
+  bolehAjukanPO = false,
+  bolehBukaPurchasing = false
 }: Props) {
   const dbTick = useDbTick([
     'gudang_ambang',
@@ -82,6 +87,7 @@ export default function OptimasiStokTab({
 
   const [filterRop, setFilterRop] = useState<'Semua' | 'Aman' | 'Perlu Pesan' | 'Kritis'>('Semua');
   const [pesan, setPesan] = useState<{ tipe: 'sukses' | 'peringatan'; teks: string } | null>(null);
+  const [usulanPO, setUsulanPO] = useState<{ ambang: AmbangStok; jumlah: number } | null>(null);
 
   const [modalAmbang, setModalAmbang] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -97,13 +103,6 @@ export default function OptimasiStokTab({
     namaPemasok: pemasokList[0]?.namaPemasok ?? 'Shenzhen Mindray Bio-Medical Co., Ltd.',
     isActive: true
   });
-
-  const [modalUsulPo, setModalUsulPo] = useState<{
-    ambang: AmbangStok;
-    qtyUsulan: number;
-    estimasiHargaUnit: number;
-    catatan: string;
-  } | null>(null);
 
   const segarkan = () => {
     onPerubahanData();
@@ -219,59 +218,6 @@ export default function OptimasiStokTab({
     segarkan();
   };
 
-  const bukaModalUsulPo = (ambang: AmbangStok, usulanQty: number) => {
-    setModalUsulPo({
-      ambang,
-      qtyUsulan: Math.max(usulanQty, 1),
-      estimasiHargaUnit: ambang.kodeSKU.startsWith('IVD-') ? 850_000 : 12_500_000,
-      catatan: `Usulan otomatis Reorder Point gudang (${ambang.kodeSKU}): stok bebas menyentuh ambang pemesanan dengan lead time ${ambang.leadTimeHari} hari.`
-    });
-  };
-
-  const kirimUsulanPo = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modalUsulPo) return;
-    const { ambang, qtyUsulan, estimasiHargaUnit, catatan } = modalUsulPo;
-    const pemasok = pemasokList.find((p) => p.namaPemasok === ambang.namaPemasok) ?? pemasokList[0];
-    const tanggalPO = dariAcuan.toISOString().split('T')[0];
-    const estimasiTiba = new Date(dariAcuan.getTime() + ambang.leadTimeHari * 86_400_000)
-      .toISOString()
-      .split('T')[0];
-    const nomorPO = `PO/AMS/${dariAcuan.getFullYear()}/${String(dariAcuan.getMonth() + 1).padStart(2, '0')}/ROP-${String(poList.length + 1).padStart(3, '0')}`;
-
-    const poBaru: PurchaseOrderAlkes = {
-      id: `PO-ROP-${Date.now()}`,
-      nomorPO,
-      pemasokId: pemasok?.id ?? 'SUP-01',
-      namaPemasok: ambang.namaPemasok,
-      tanggalPO,
-      estimasiTiba,
-      totalNilai: qtyUsulan * estimasiHargaUnit,
-      status: 'Diajukan',
-      catatanPJT: `${qtyUsulan} unit ${ambang.namaAlkes} (${ambang.kodeSKU}) — ${catatan}`
-    };
-
-    db.addPurchaseOrder(poBaru);
-    db.logAudit(
-      'Gudang & Logistik — Optimasi Stok',
-      `Usulan PO pengisian ulang ROP: ${qtyUsulan} unit ${ambang.kodeSKU} ke ${ambang.namaPemasok}`,
-      nomorPO,
-      'Kepala Gudang',
-      'Operations & Technical',
-      [
-        { kolom: 'status', nilaiLama: '-', nilaiBaru: 'Diajukan' },
-        { kolom: 'kodeSKU', nilaiLama: '-', nilaiBaru: `${ambang.kodeSKU} (${qtyUsulan} unit)` }
-      ]
-    );
-
-    setModalUsulPo(null);
-    setPesan({
-      tipe: 'sukses',
-      teks: `Purchase Order ${nomorPO} senilai ${formatRupiah(poBaru.totalNilai)} berhasil diajukan ke modul Purchasing & PJT.`
-    });
-    segarkan();
-  };
-
   const kunciStokAgeing = (stok: StokGudang, sisaHari: number) => {
     const tanggalDikunci = dariAcuan.toISOString().split('T')[0];
     const alasanKunci =
@@ -359,19 +305,12 @@ export default function OptimasiStokTab({
       {/* Panel 1: Min-Max & Reorder Point */}
       <Panel
         judul="Perencanaan Min-Max, Safety Stock & Reorder Point (ROP)"
-        keterangan="Rumus aturan §3.5: Safety Stock = Rata-Rata Harian × Hari Safety; Titik Pesan (ROP) = (Rata-Rata Harian × Lead Time) + Safety Stock. Ketika stok bebas ≤ ROP, gudang menerbitkan usulan PO ke Purchasing."
+        keterangan="Rumus aturan §3.5: Safety Stock = Rata-Rata Harian × Hari Safety; Titik Pesan (ROP) = (Rata-Rata Harian × Lead Time) + Safety Stock. Usulan dikirim ke Purchasing."
         aksi={
           <>
-            {onNavigateModule && (
-              <button
-                type="button"
-                onClick={() => onNavigateModule('purchasing-procurement')}
-                className={tombolSekunder}
-              >
-                Buka Purchasing ({poList.filter((p) => p.status === 'Diajukan').length} PO Diajukan)
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
+            {onNavigateModule && bolehBukaPurchasing && <button type="button" onClick={() => onNavigateModule('purchasing-procurement')} className={tombolSekunder}>
+              Buka Purchasing ({poList.filter((p) => p.status === 'Diajukan').length} PO diajukan) <ArrowRight className="w-3.5 h-3.5" />
+            </button>}
             <button type="button" onClick={bukaTambahAmbang} className={tombolPrimerGudang}>
               <Plus className="w-4 h-4" />
               Tambah Ambang SKU
@@ -457,10 +396,10 @@ export default function OptimasiStokTab({
                         <Edit3 className="w-3.5 h-3.5" />
                         Parameter
                       </button>
-                      {ambang.isActive && rop.status !== 'Aman' && (
+                      {ambang.isActive && rop.status !== 'Aman' && bolehAjukanPO && (
                         <button
                           type="button"
-                          onClick={() => bukaModalUsulPo(ambang, rop.usulanQtyBeli)}
+                          onClick={() => setUsulanPO({ ambang, jumlah: rop.usulanQtyBeli })}
                           className={tombolPrimerGudang}
                         >
                           <ShoppingCart className="w-3.5 h-3.5" />
@@ -475,6 +414,14 @@ export default function OptimasiStokTab({
           </table>
         </div>
       </Panel>
+
+      {usulanPO && <PengajuanPOModal sumber="gudang" produk={`${usulanPO.ambang.namaAlkes} (${usulanPO.ambang.kodeSKU})`}
+        kodeSKU={usulanPO.ambang.kodeSKU} jumlah={usulanPO.jumlah} pemasokNama={usulanPO.ambang.namaPemasok} leadTimeHari={usulanPO.ambang.leadTimeHari}
+        onClose={() => setUsulanPO(null)} onSaved={(po) => {
+          setUsulanPO(null);
+          setPesan({ tipe: 'sukses', teks: `Pengajuan ${po.nomorPO} tersimpan di server dengan status ${po.status}.` });
+          segarkan();
+        }} />}
 
       {/* Panel 2: Ageing Analysis & Cuci Gudang */}
       <Panel
@@ -752,85 +699,6 @@ export default function OptimasiStokTab({
         </Modal>
       )}
 
-      {/* Modal Usulan PO ke Purchasing */}
-      {modalUsulPo && (
-        <Modal
-          judul={`Terbitkan Usulan PO Pengadaan — ${modalUsulPo.ambang.kodeSKU}`}
-          keterangan="Dokumen masuk ke daftar Purchase Order resmi dengan status Diajukan untuk persetujuan PJT."
-          onClose={() => setModalUsulPo(null)}
-        >
-          <form onSubmit={kirimUsulanPo} className="space-y-3 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-              <div className="font-bold text-slate-900">{modalUsulPo.ambang.namaAlkes}</div>
-              <div className="text-2xs text-slate-600">
-                Pemasok: <strong>{modalUsulPo.ambang.namaPemasok}</strong> • Lead time{' '}
-                {modalUsulPo.ambang.leadTimeHari} hari
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>Kuantitas Usulan Beli (Unit)</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={modalUsulPo.qtyUsulan}
-                  onChange={(e) =>
-                    setModalUsulPo({ ...modalUsulPo, qtyUsulan: Number(e.target.value) })
-                  }
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={labelClass}>Estimasi Harga Satuan (Rp)</label>
-                <input
-                  type="number"
-                  min={1000}
-                  step={1000}
-                  required
-                  value={modalUsulPo.estimasiHargaUnit}
-                  onChange={(e) =>
-                    setModalUsulPo({ ...modalUsulPo, estimasiHargaUnit: Number(e.target.value) })
-                  }
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold flex justify-between">
-              <span>Estimasi Nilai PO:</span>
-              <span className="font-mono tabular-nums">
-                {formatRupiah(modalUsulPo.qtyUsulan * modalUsulPo.estimasiHargaUnit)}
-              </span>
-            </div>
-
-            <div>
-              <label className={labelClass}>Catatan Perencana Stok untuk PJT &amp; Purchasing</label>
-              <textarea
-                rows={2}
-                value={modalUsulPo.catatan}
-                onChange={(e) => setModalUsulPo({ ...modalUsulPo, catatan: e.target.value })}
-                className={inputClass}
-              />
-            </div>
-
-            <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setModalUsulPo(null)}
-                className={tombolSekunder}
-              >
-                Batal
-              </button>
-              <button type="submit" className={tombolPrimerGudang}>
-                <ShoppingCart className="w-3.5 h-3.5" />
-                Kirim Usulan PO ke Purchasing
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
     </div>
   );
 }
