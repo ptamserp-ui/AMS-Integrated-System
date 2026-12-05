@@ -2,6 +2,44 @@ import type { ProdukKatalog, ProdukWebsite, VarianSkuProduk } from '../types';
 
 export const REFERENSI_HARGA_DAFTAR_AMS_V6 = 'Referensi daftar harga AMS V6; harga wajib diverifikasi.';
 
+export function hargaJualItem(item: Pick<ProdukWebsite, 'hargaJualIdr' | 'hargaJualTerverifikasi'>): number | undefined {
+  return item.hargaJualTerverifikasi === true && typeof item.hargaJualIdr === 'number' &&
+    Number.isSafeInteger(item.hargaJualIdr) && item.hargaJualIdr > 0
+    ? item.hargaJualIdr : undefined;
+}
+
+export function beratPengirimanItem(item: Pick<ProdukWebsite, 'beratPengirimanGram' | 'beratPengirimanTerverifikasi'>): number | undefined {
+  return item.beratPengirimanTerverifikasi === true && typeof item.beratPengirimanGram === 'number' &&
+    Number.isSafeInteger(item.beratPengirimanGram) && item.beratPengirimanGram > 0
+    ? item.beratPengirimanGram : undefined;
+}
+
+export function hargaJualProduk(produk: ProdukWebsite): number[] {
+  const pilihan = produk.varianSku?.length ? produk.varianSku : [produk];
+  return pilihan.flatMap((item) => {
+    const harga = hargaJualItem(item);
+    return harga === undefined ? [] : [harga];
+  });
+}
+
+export function cocokPencarianProduk(produk: ProdukWebsite, kataKunci: string): boolean {
+  const query = kataKunci.trim().toLowerCase();
+  if (!query) return true;
+  return [
+    produk.nama, produk.tipeModel, produk.kategori, produk.kategoriRegulasi,
+    produk.produsen, produk.negaraAsal, produk.nomorIzinEdar, produk.spesifikasi,
+    produk.kodeSKU, ...(produk.poinJual ?? []),
+    ...(produk.varianSku ?? []).flatMap((varian) => [varian.kodeSKU, varian.tipeModel, varian.nomorIzinEdar])
+  ].filter(Boolean).join(' ').toLowerCase().includes(query);
+}
+
+export function paginasiKatalog<T>(items: T[], halaman: number, ukuran: number) {
+  const jumlahHalaman = Math.max(1, Math.ceil(items.length / ukuran));
+  const halamanAktif = Math.min(Math.max(1, halaman), jumlahHalaman);
+  const awal = (halamanAktif - 1) * ukuran;
+  return { items: items.slice(awal, awal + ukuran), halamanAktif, jumlahHalaman, awal };
+}
+
 export function teksReferensiHarga(nilai: unknown, bahasa: 'id' | 'en'): string | undefined {
   if (typeof nilai === 'string') return nilai.trim() ? nilai : undefined;
   if (!nilai || typeof nilai !== 'object') return undefined;
@@ -40,6 +78,10 @@ function varianWarisan(produk: ProdukWebsite): VarianSkuProduk {
     produsen: produk.produsen,
     negaraAsal: produk.negaraAsal,
     hargaTayang: produk.hargaTayang,
+    hargaJualIdr: produk.hargaJualIdr,
+    hargaJualTerverifikasi: produk.hargaJualTerverifikasi,
+    beratPengirimanGram: produk.beratPengirimanGram,
+    beratPengirimanTerverifikasi: produk.beratPengirimanTerverifikasi,
     referensiHarga: produk.referensiHarga,
     satuan: produk.satuan,
     zonaSuhu: produk.zonaSuhu,
@@ -101,6 +143,10 @@ export function terapkanVarianProduk(produk: ProdukWebsite, varian: VarianSkuPro
     produsen: varian.produsen || produk.produsen,
     negaraAsal: varian.negaraAsal || produk.negaraAsal,
     hargaTayang: varian.hargaTayang || produk.hargaTayang,
+    hargaJualIdr: varian.hargaJualIdr,
+    hargaJualTerverifikasi: varian.hargaJualTerverifikasi,
+    beratPengirimanGram: varian.beratPengirimanGram,
+    beratPengirimanTerverifikasi: varian.beratPengirimanTerverifikasi,
     stokTersedia: varian.stokTersedia,
     satuan: varian.satuan || produk.satuan,
     zonaSuhu: varian.zonaSuhu || produk.zonaSuhu,

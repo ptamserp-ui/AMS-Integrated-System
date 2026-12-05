@@ -6,6 +6,8 @@ import { bangunKontenDefault } from '../../src/utils/website';
 import { adalahKonfigurasiSitus, muatSnapshot } from '../../src/utils/websitePrimitives';
 import { TEMPLATES_SITUS, tampilanEfektif } from '../../src/utils/tampilan';
 import { EditorTampilan } from '../../src/components/modules/website/editor/tampilanEditor';
+import { muatKatalogToko } from '../../src/services/commerceCatalog';
+import { buatKatalogProdukDariDaftarHarga } from '../../src/utils/productCatalog';
 
 function snapshot() {
   return bangunKontenDefault({
@@ -19,6 +21,32 @@ describe('sumber snapshot situs publik', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('memuat seluruh halaman proyeksi katalog yang versinya konsisten', async () => {
+    const cfg = snapshot();
+    const produk = buatKatalogProdukDariDaftarHarga()[0];
+    if (!produk) throw new Error('Produk uji tidak tersedia');
+    const items = Array.from({ length: 101 }, (_, index) => ({ ...produk, id: `test-${index}`, isActive: true }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ enabled: true }))
+      .mockResolvedValueOnce(Response.json({ items: items.slice(0, 100), total: 101, page: 1, limit: 100, version: 3 }))
+      .mockResolvedValueOnce(Response.json({ items: items.slice(100), total: 101, page: 2, limit: 100, version: 3 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await muatKatalogToko(cfg, new AbortController().signal)).toHaveLength(101);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('menolak proyeksi yang berubah antar halaman dan tidak menggunakan hasil parsial', async () => {
+    const cfg = snapshot();
+    const produk = buatKatalogProdukDariDaftarHarga()[0];
+    if (!produk) throw new Error('Produk uji tidak tersedia');
+    const items = Array.from({ length: 100 }, (_, index) => ({ ...produk, id: `test-${index}`, isActive: true }));
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ enabled: true }))
+      .mockResolvedValueOnce(Response.json({ items, total: 101, page: 1, limit: 100, version: 3 }))
+      .mockResolvedValueOnce(Response.json({ items: [produk], total: 101, page: 2, limit: 100, version: 4 })));
+    await expect(muatKatalogToko(cfg, new AbortController().signal)).rejects.toThrow('Katalog berubah');
   });
 
   it('menerima snapshot bawaan dan snapshot lama tanpa tampilan atau varian SKU', () => {
@@ -108,6 +136,40 @@ describe('sumber snapshot situs publik', () => {
       ...lengkap,
       produk: { ...lengkap.produk, item: [{ id: 'p', isActive: true, nama: 'Produk', kategori: 2, produsen: '', nomorIzinEdar: '' }] }
     })).toBe(false);
+  });
+
+  it('menolak harga jual tidak valid dan harga terverifikasi tanpa nominal', () => {
+    const cfg = snapshot();
+    const [produk] = buatKatalogProdukDariDaftarHarga();
+    if (!produk) throw new Error('Produk uji tidak tersedia');
+    cfg.produk.item = [{ ...produk, isActive: true }];
+    expect(adalahKonfigurasiSitus(cfg)).toBe(true);
+    cfg.produk.item[0]!.varianSku![0]!.hargaJualTerverifikasi = true;
+    expect(adalahKonfigurasiSitus(cfg)).toBe(false);
+    cfg.produk.item[0]!.varianSku![0]!.hargaJualIdr = 15000;
+    expect(adalahKonfigurasiSitus(cfg)).toBe(true);
+    cfg.produk.item[0]!.varianSku![0]!.hargaJualIdr = 1.5;
+    expect(adalahKonfigurasiSitus(cfg)).toBe(false);
+  });
+
+  it('memeriksa berat kemasan positif yang terverifikasi hanya untuk SKU yang ada', () => {
+    const cfg = snapshot();
+    const [produk] = buatKatalogProdukDariDaftarHarga();
+    if (!produk) throw new Error('Produk uji tidak tersedia');
+    cfg.produk.item = [{ ...produk, isActive: true }];
+    const varian = cfg.produk.item[0]!.varianSku![0]!;
+    expect(adalahKonfigurasiSitus(cfg)).toBe(true);
+    varian.beratPengirimanTerverifikasi = true;
+    expect(adalahKonfigurasiSitus(cfg)).toBe(false);
+    varian.beratPengirimanGram = 500;
+    expect(adalahKonfigurasiSitus(cfg)).toBe(true);
+    varian.kodeSKU = '';
+    expect(adalahKonfigurasiSitus(cfg)).toBe(false);
+    varian.kodeSKU = 'SKU-UJI';
+    for (const berat of [0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      varian.beratPengirimanGram = berat;
+      expect(adalahKonfigurasiSitus(cfg)).toBe(false);
+    }
   });
 
   it('mengutamakan status server meskipun jam cache lokal lebih baru', async () => {

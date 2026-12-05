@@ -128,6 +128,77 @@ function adalahProdukInputBaru(produk: ProdukWebsite): boolean {
   return !produk.sumberId?.startsWith('daftar-harga-ams-v6:');
 }
 
+function EditorHargaJual({
+  label, harga, terverifikasi, bolehUbah, onGanti
+}: {
+  label: string;
+  harga?: number;
+  terverifikasi?: boolean;
+  bolehUbah: boolean;
+  onGanti: (harga: number | undefined, terverifikasi: boolean) => void;
+}) {
+  const [tidakValid, setTidakValid] = useState(false);
+  return (
+    <div className="space-y-1.5 rounded-lg border border-slate-200 p-3">
+      <label className="block text-xs font-semibold text-slate-700">
+        {label} · harga jual (Rp)
+        <input type="number" min="1" step="1" max={Number.MAX_SAFE_INTEGER}
+          value={harga ?? ''} disabled={!bolehUbah}
+          onChange={(event) => {
+            const raw = event.currentTarget.value;
+            const nilai = event.currentTarget.valueAsNumber;
+            const valid = raw === '' || (Number.isSafeInteger(nilai) && nilai > 0);
+            setTidakValid(!valid);
+            onGanti(valid && raw !== '' ? nilai : undefined, false);
+          }}
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+      </label>
+      {tidakValid && <p role="alert" className="text-xs text-rose-700">Harga harus berupa bilangan bulat rupiah positif.</p>}
+      <label className="flex items-center gap-2 text-xs text-slate-700">
+        <input type="checkbox" checked={terverifikasi === true} disabled={!bolehUbah || !harga}
+          onChange={(event) => onGanti(harga, event.currentTarget.checked)} />
+        Harga telah diverifikasi
+      </label>
+    </div>
+  );
+}
+
+function EditorBeratPengiriman({
+  label, sku, berat, terverifikasi, bolehUbah, onGanti
+}: {
+  label: string;
+  sku?: string;
+  berat?: number;
+  terverifikasi?: boolean;
+  bolehUbah: boolean;
+  onGanti: (berat: number | undefined, terverifikasi: boolean) => void;
+}) {
+  const [tidakValid, setTidakValid] = useState(false);
+  return (
+    <div className="space-y-1.5 rounded-lg border border-slate-200 p-3">
+      <label className="block text-xs font-semibold text-slate-700">
+        {label} · berat kemasan per unit (gram)
+        <input type="number" min="1" step="1" max={Number.MAX_SAFE_INTEGER}
+          value={berat ?? ''} disabled={!bolehUbah}
+          onChange={(event) => {
+            const raw = event.currentTarget.value;
+            const nilai = event.currentTarget.valueAsNumber;
+            const valid = raw === '' || (Number.isSafeInteger(nilai) && nilai > 0);
+            setTidakValid(!valid);
+            onGanti(valid && raw !== '' ? nilai : undefined, false);
+          }}
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+      </label>
+      {tidakValid && <p role="alert" className="text-xs text-rose-700">Berat harus berupa bilangan bulat gram positif.</p>}
+      <label className="flex items-center gap-2 text-xs text-slate-700">
+        <input type="checkbox" checked={terverifikasi === true} disabled={!bolehUbah || !berat || !sku?.trim()}
+          onChange={(event) => onGanti(berat, event.currentTarget.checked)} />
+        Berat kemasan telah diverifikasi untuk SKU ini
+      </label>
+    </div>
+  );
+}
+
 function EditorPemilihProduk({
   seksi,
   bolehUbah,
@@ -385,6 +456,57 @@ function EditorPemilihProduk({
                 <dd className="text-slate-800 truncate">{produkPreview.kategori || '-'}</dd>
               </div>
             </dl>
+          )}
+          {produkPreview && (
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <p className="text-xs text-slate-600">
+                Harga jual diisi terpisah dari harga referensi. Periksa nilainya sebelum ditandai terverifikasi dan diterbitkan.
+                Berat kemasan per unit juga harus diukur dan diverifikasi; berat pengiriman akhir dapat berbeda.
+              </p>
+              {(produkPreview.varianSku?.length ? produkPreview.varianSku : [null]).map((varian) => {
+                const id = varian?.id;
+                const target = varian ?? produkPreview;
+                return (
+                  <div key={`${produkPreview.id}:${id ?? 'produk'}`} className="space-y-2">
+                    <EditorHargaJual
+                      label={varian ? (varian.kodeSKU || varian.tipeModel || varian.id) : (produkPreview.kodeSKU || produkPreview.nama)}
+                      harga={target.hargaJualIdr}
+                      terverifikasi={target.hargaJualTerverifikasi}
+                      bolehUbah={bolehUbah}
+                      onGanti={(harga, terverifikasi) => onGanti({
+                        ...seksi,
+                        item: seksi.item.map((item) => item.id !== produkPreview.id ? item : id
+                          ? {
+                              ...item,
+                              varianSku: item.varianSku?.map((row) => row.id === id
+                                ? { ...row, hargaJualIdr: harga, hargaJualTerverifikasi: terverifikasi }
+                                : row)
+                            }
+                          : { ...item, hargaJualIdr: harga, hargaJualTerverifikasi: terverifikasi })
+                      })}
+                    />
+                    <EditorBeratPengiriman
+                      label={varian ? (varian.kodeSKU || varian.tipeModel || varian.id) : (produkPreview.kodeSKU || produkPreview.nama)}
+                      sku={target.kodeSKU}
+                      berat={target.beratPengirimanGram}
+                      terverifikasi={target.beratPengirimanTerverifikasi}
+                      bolehUbah={bolehUbah}
+                      onGanti={(berat, terverifikasi) => onGanti({
+                        ...seksi,
+                        item: seksi.item.map((item) => item.id !== produkPreview.id ? item : id
+                          ? {
+                              ...item,
+                              varianSku: item.varianSku?.map((row) => row.id === id
+                                ? { ...row, beratPengirimanGram: berat, beratPengirimanTerverifikasi: terverifikasi }
+                                : row)
+                            }
+                          : { ...item, beratPengirimanGram: berat, beratPengirimanTerverifikasi: terverifikasi })
+                      })}
+                    />
+                  </div>
+                );
+              })}
+            </div>
           )}
         </aside>
       </div>

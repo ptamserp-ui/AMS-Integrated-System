@@ -54,6 +54,7 @@ import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
 import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
 import { createCustomerRouter } from './server/customerRoutes';
+import { createCommerceCatalogRouter, PostgresCatalogProjection } from './server/commerceCatalog';
 import { createCustomerErpRouter, type B2BCustomerReference } from './server/customerErpRoutes';
 import { ServerCustomerStore } from './server/customerStore';
 import type { CustomerPortalStatus } from './src/types/customerPortal';
@@ -382,6 +383,19 @@ async function startServer() {
       await dataSyncStore.setKey('website_published', initialSnapshot, 'system');
     }
   }
+
+  const commerceUrl = process.env.AMS_COMMERCE_POSTGRES_URL?.trim();
+  const commerceProjection = commerceUrl ? new PostgresCatalogProjection(commerceUrl) : null;
+  app.use('/api/store', createCommerceCatalogRouter(commerceProjection, () => {
+    const entry = dataSyncStore.getEntry('website_published');
+    if (!entry || !adalahKonfigurasiSitus(entry.value)) return null;
+    return { snapshot: entry.value, version: entry.version };
+  }, () => ({
+    stock: dataSyncStore.getEntry('stok_gudang')?.value,
+    recalls: dataSyncStore.getEntry('penarikan_produk')?.value,
+    licenses: dataSyncStore.getEntry('izin_edar')?.value,
+    bins: dataSyncStore.getEntry('gudang_bin')?.value
+  }), process.env.APP_URL?.trim()));
 
   // Real-time WebSocket hub (/api/sync/ws) untuk sinkronisasi lintas user & perangkat
   interface SyncWsClient {

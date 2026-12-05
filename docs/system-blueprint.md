@@ -1,7 +1,7 @@
-> **Status 25 November 2026: cetak biru target, bukan inventaris runtime.** Express kini menyediakan state server, RBAC dan WebSocket; browser memiliki cache/antrean offline dan Firebase mendukung sinkronisasi. PostgreSQL baru berupa skema shadow, belum menjadi database aplikasi. Skema relasional §3, stack PocketBase §4 dan alur otomatis §5 adalah rancangan historis, bukan bukti implementasi. Integrasi pemerintah belum terbukti live. Kondisi dan bukti terbaru: [README](../README.md) dan [evaluasi staging](./evaluasi-staging.md).
+> **Status 5 Desember 2026:** §4 merupakan inventaris teknologi berdasarkan kode dan konfigurasi saat ini. Struktur modul §1–2, skema relasional §3, serta alur otomatis §5–6 tetap rancangan historis, bukan bukti implementasi atau integrasi live. PostgreSQL tersedia sebagai adapter opt-in untuk koleksi sync, bukan database utama seluruh aplikasi. Kondisi dan bukti lingkungan: [README](../README.md), [panduan Linux](./panduan-deploy-vps.md) dan [evaluasi staging](./evaluasi-staging.md).
 
 # AMS INTEGRATED SYSTEM - ENTERPRISE SYSTEM BLUEPRINT
-**Versi:** v1.4.0 — 2026-11-05  
+**Versi:** v1.6.0 — 2026-12-05<br>
 **Klasifikasi:** Enterprise Architecture & Domain-Driven Design Specification (**MANDATORY FORMAT GOVERNANCE**)  
 **Standar Kepatuhan:** CDAKB, CPAKB, SDAK, ISO 13485, Kemenkes RI, ALCOA+ Data Integrity  
 **Aturan Perubahan (Mandatory Governance Rule):** Format struktur blueprint ini bersifat **tetap, baku, dan wajib (Mandatory)**. Setiap pengembangan, pembaruan, atau penambahan fitur pada aplikasi **hanya diperbolehkan melengkapi, memperkaya, atau memperinci isi dan detail tiap modul**, serta **dilarang keras mengubah format, struktur section, atau hierarki blueprint yang telah ditetapkan**.
@@ -158,24 +158,34 @@ erDiagram
 
 ## 4. STACK TEKNOLOGI TIAP MODUL
 
-Setiap modul dalam AMS Integrated System (REMEDI) dibangun dengan standar enterprise menggunakan **React 19, TypeScript, Tailwind CSS v4, Lucide React, PocketBase SDK**, dan layanan backend Express. Berikut adalah rincian stack teknologi untuk masing-masing dari 14 modul utama:
+Inventaris berikut merujuk kode repository, bukan jaminan semua fitur telah diuji di VPS. Versi adalah rentang dependensi pada [package.json](../package.json), bukan versi pasti setiap instalasi:
+
+- **Bersama:** React 19, TypeScript, Vite 8, Tailwind CSS 4 dan Lucide React; modul dimuat dengan React lazy/Suspense. Backend memakai Node.js (minimum 22; target VPS Node 24), Express 4, WebSocket `ws`, dan build server esbuild. Vite PWA/Workbox menyediakan service worker dan manifest.
+- **Data dan identitas:** [manajer data klien](../src/services/pocketbase.ts) menggunakan cache `localStorage`, antrean offline, HTTP dan WebSocket Express; nama file tersebut tidak berarti semua modul memakai PocketBase. Default koleksi sync server adalah file di `AMS_DATA_DIR`; Firebase Authentication/Firestore dan Firebase Admin dipakai sesuai konfigurasi. Akun ERP dan RBAC memiliki store server tersendiri. Backup harus mencakup sumber server, Firebase, media dan data offline yang relevan.
+- **Alternatif, bukan default:** adapter PostgreSQL `AMS_SYNC_STORE=postgres` hanya untuk koleksi sync dan bersifat opt-in; RBAC, portal dan store lain tidak otomatis ikut migrasi. PocketBase SDK dan konfigurasi legacy masih ada sebagai opsi, bukan backend utama setiap modul. Lihat [batas runtime PostgreSQL](./panduan-deploy-vps.md#runtime-sync-postgresql-opt-in).
+- **Status UI:** navigasi dan route mengikuti [Navbar](../src/components/layout/Navbar.tsx), [App](../src/App.tsx) dan [aturan arsip](../src/utils/hakAkses.ts). Akses modul tetap mengikuti RBAC. Commercial sebagai menu, Product Catalog, RA/PJT, QA, PMS dan Finance diarsipkan; data bersama tertentu tetap dipakai modul aktif.
 
 | No | Modul & Kode | Frontend Stack & UI Components | Backend & Data Layer | Engine / Algoritma Khusus |
 |:---|:---|:---|:---|:---|
-| 1 | **Executive Overview** (`overview`) | React 19, TypeScript, Tailwind CSS v4, Lucide React, Custom Metric Cards | PocketBase Client SDK / In-Memory Fallback | Real-time KPI Aggregator & Compliance Status Engine |
-| 2 | **Situs Web Publik & Portal** (`website`) | React SPA, MedanEditor, SectionsEditor, Tailwind CSS | PocketBase CMS Collections / JSON Rujukan | Dynamic Section Rendering & Live CMS Preview Engine |
-| 3 | **Regulatory Affairs / PJT** (`ra-pjt`) | React 19, TypeScript, Modal Dialogs, Table Grids | PocketBase (`nie_records`, `pjt_certificates`) | NIE Expiry Alert & Regulatory Compliance Validator |
-| 4 | **Quality Assurance / CAPA** (`qa-mutu`) | React 19, TypeScript, Document Review UI | PocketBase Audit & Document Store | Corrective & Preventive Action (CAPA) Workflow Engine |
-| 5 | **Quality Control / Inspeksi** (`qc-inspeksi`) | React 19, TypeScript, Lot Inspection Forms | PocketBase Batch Inspection Records | Batch Inspection Decision Tree (Release vs Quarantine) |
-| 6 | **WMS & Logistik CDAKB** (`gudang-logistik`) | React 19, 12 Tab UI, RFID/Barcode Scanner, Cold Chain Charts | PocketBase WMS Datastore, Express Middleware | Dual-Track FEFO Engine, Temperature Alert Trigger, Bin Mapping |
-| 7 | **Layanan Teknis & Kalibrasi** (`teknisi-service`) | React 19, TypeScript, Scheduling Grids | PocketBase (`service_orders`, `calibrations`) | Preventive Maintenance Scheduler & Warranty Tracker |
-| 8 | **Manufaktur CPAKB** (`produksi-cpakb`) | React 19, TypeScript, Production Form Builders | PocketBase (`bmr_records`, `production_batches`) | Batch Manufacturing Record (BMR) & Material Yield Calculator |
-| 9 | **Procurement & Purchasing** (`purchasing-procurement`) | React 19, TypeScript, PO Itemized Grids | PocketBase (`purchase_orders`, `suppliers`) | Landed Cost Import Calculator (Bea Masuk, PPN 11%, PPh 22) |
-| 10 | **Sales & Marketing / SDAK** (`sales-marketing`) | React 19, TypeScript, SFA Dashboard, e-Katalog Grid | PocketBase B2B CRM / LKPP API Stub | e-Katalog Pricing Engine & Sales Commission Calculator |
-| 11 | **Post-Market Surveillance** (`pms-vigilance`) | React 19, TypeScript, Incident Reporting Forms | PocketBase (`vigilance_reports`, `recalls`) | Instant Product Recall & WMS Quarantine Interlock |
-| 12 | **HRD & Pelatihan PJT** (`hrd-pelatihan`) | React 19, TypeScript, Employee Matrix, Payroll Tables | PocketBase (`hris_employees`, `payroll_records`) | Payroll Tax & Allowance Calculator, PJT Competency Matrix |
-| 13 | **Finance & Accounting** (`finance-akuntansi`) | React 19, TypeScript, Enterprise Ledger UI, CoA Tree | PocketBase / Express Ledger API (`journal_entries`) | Double-Entry Balancing Engine (`Debit == Credit`), Inventory Write-off Engine |
-| 14 | **IT & Traceability Hub** (`it-traceability`) | React 19, TypeScript, Audit Log Stream, API Status UI | Express Backend Middleware, PocketBase Logs | ALCOA+ Immutable SHA-256 Audit Trail & Gateway Monitor |
+| 1 | **Executive Overview** (`overview`) | React, kartu KPI dan grafik | Membaca data bersama melalui manajer data klien | Agregasi indikator; label koneksi eksternal dan sensor pada UI bukan bukti integrasi live |
+| 2 | **Situs Web & CMS** (`website`) | React, editor seksi/konten, preview dan situs publik `/web` | Express, snapshot/draf website, media dan Firebase sesuai konfigurasi | Rendering seksi, publikasi server dan antrean RFQ; lihat [blueprint CMS](./blueprint-website-cms.md) |
+| 3 | **Regulatory Affairs / PJT** (`ra-pjt`) — arsip | Layar modul tidak aktif | Data izin edar dan sertifikat bersama masih digunakan berdasarkan izin | Validasi dan referensi NIE pada modul aktif; tidak menyiratkan layar RA aktif |
+| 4 | **Quality Assurance / CAPA** (`qa-mutu`) — arsip | Layar modul tidak aktif | Data mutu bersama dipertahankan untuk akses yang berwenang | Tidak menyiratkan workflow QA aktif dari menu |
+| 5 | **Quality Control / Inspeksi** (`qc-inspeksi`) | React, form inspeksi dan laporan audit | Manajer data klien dan koleksi sync Express | Validasi isian dan keputusan inspeksi; penyimpanan dan audit inspeksi masih berbasis klien |
+| 6 | **Gudang & Logistik** (`gudang-logistik`) | React, 13 tab lazy, form, tabel dan UI scan/RFID | Koleksi sync Express, cache/antrean klien; PO dari API server | FEFO sadar kunci, bin/put-away, ROP dan hash pergerakan; payload LKPP/SATUSEHAT masih pratinjau. Pencocokan inbound belum transaksi server atomik |
+| 7 | **Layanan Teknis** (`teknisi-service`) | React, tabel dan form layanan | Manajer data klien dan koleksi `layanan_teknis` | Pencatatan layanan, garansi dan jadwal kalibrasi |
+| 8 | **Manufaktur** (`produksi-cpakb`) | React, form dan tabel produksi | Manajer data klien dan koleksi `bets_produksi` | Pencatatan BMR dan perhitungan produksi; belum menyiratkan transaksi produksi otoritatif |
+| 9 | **Purchasing** (`purchasing-procurement`) | React, form pemasok dan pengajuan PO bersama | Koleksi `pemasok`; endpoint Express khusus `/api/purchase-orders` dan perubahan status | Validasi pemasok, idempotensi pengajuan, versi koleksi dan status berizin; pengajuan juga dari Sales dan Gudang |
+| 10 | **Sales & Marketing** (`sales-marketing`) | React, submodul lazy untuk CRM, SFA, analitik, order, tender dan kampanye | Koleksi sync Express, API PO, data katalog/stok bersama | Forecasting dan alokasi FEFO; UI newsletter memodelkan listmonk, bukan bukti koneksi instance atau pengiriman email |
+| 11 | **Post-Market Surveillance** (`pms-vigilance`) — arsip | Layar modul tidak aktif | Data laporan dan recall bersama dipertahankan | Fungsi karantina/recall Gudang tetap ada; alur otomatis PMS tidak dibuktikan aktif |
+| 12 | **HRD & GA** (`hrd-pelatihan`) | React, submodul lazy HR, absensi, payroll, rekrutmen, pembelajaran, kinerja dan HSE | Koleksi HRIS pada manajer data klien dan Express sync dengan pembatasan akses | Perhitungan payroll, absensi dan pelatihan; sinkronisasi offline tetap memerlukan rekonsiliasi |
+| 13 | **Finance & Accounting** (`finance-akuntansi`) — arsip | Layar dan navigasi dinonaktifkan | Data Finance legacy dipertahankan; penulisan/purge dibatasi server | Ledger bukan workflow aktif; lihat [manifest arsip](../archive/finance-accounting/README.md) |
+| 14 | **IT & Traceability** (`it-traceability`) | React, manajemen RBAC, audit dan grafik traffic | Express RBAC/sync; `node:sqlite` untuk agregat traffic di `AMS_DATA_DIR` | Verifikasi rantai hash pergerakan dan byte socket HTTP/WebSocket per menit, retensi 90 hari; bukan pemantauan Firebase langsung atau bukti seluruh audit immutable |
+| 15 | **Internal Document** (`dokumen-internal`) | React, editor dokumen dan quotation | Koleksi dokumen/quotation pada Express sync; media server | Pembuatan PDF menggunakan `jspdf` dan QR menggunakan `qrcode` |
+| 16 | **AMS Mobile** (`/mobile`) | React, PWA/Workbox, antarmuka karyawan responsif | Sesi ERP, data HRIS dan antrean klien bersama | Absensi/cuti sesuai fitur yang tersedia; fitur lain tidak otomatis aktif karena PWA terpasang |
+| 17 | **Customer Portal** (`/akun`) | React, portal pelanggan terpisah dari ERP | API `/api/customer`, store customer server terpisah dan Firebase Authentication | Katalog dan permintaan sesuai tahapan serta flag portal; pengujian dan fitur belum selesai dirinci di [rencana portal](./customer-portal.md) |
+
+Integrasi LKPP, SATUSEHAT, perangkat fisik, pembayaran dan layanan eksternal tidak dianggap live hanya karena UI, model data atau pratinjau payload tersedia. Status deployment dan UAT harus dibuktikan terpisah.
 
 ---
 
@@ -228,6 +238,7 @@ graph TD
 | **v1.3.0** | 2026-11-05 | **Penambahan Stack Teknologi Per Modul:** Melengkapi `system-blueprint.md` dengan matriks stack teknologi frontend, backend/data layer, serta engine/algoritma khusus untuk ke-14 modul enterprise. |
 | **v1.4.0** | 2026-11-05 | **Mandatory Format Governance:** Menetapkan struktur dan format blueprint ini sebagai standar baku (mandatory). Setiap pembaruan atau penambahan fitur di masa depan wajib mempertahankan format ini dan hanya diperbolehkan melengkapi isi/detail tiap modul. |
 | **v1.5.0** | 2026-11-05 | **Parent-Child Blueprint Integration:** Menambahkan dokumentasi hubungan koneksi lintas modul (*Parent-Child System*) serta melengkapi seluruh cetak biru child (`/docs/blueprint-*.md`) dengan stack teknologi dan alur data terintegrasi. |
+| **v1.6.0** | 2026-12-05 | Memperbarui inventaris stack §4 berdasarkan kode dan konfigurasi, termasuk status arsip, Purchasing, Internal Document, AMS Mobile, Customer Portal serta batas integrasi dan penyimpanan. |
 
 ---
 *Blueprint ini bersifat dinamis dan mencakup seluruh ekosistem fungsional AMS Integrated System REMEDI. Coded by Langgo Bramandityo*

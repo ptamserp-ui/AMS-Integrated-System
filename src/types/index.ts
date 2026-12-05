@@ -1826,6 +1826,10 @@ export interface VarianSkuProduk {
   produsen?: string;
   negaraAsal?: string;
   hargaTayang?: string;
+  hargaJualIdr?: number;
+  hargaJualTerverifikasi?: boolean;
+  beratPengirimanGram?: number;
+  beratPengirimanTerverifikasi?: boolean;
   referensiHarga?: string;
   satuan?: string;
   zonaSuhu?: string;
@@ -1855,6 +1859,10 @@ export interface ProdukWebsite extends ItemWebsite {
   satuan?: string;
   zonaSuhu?: string;
   hargaTayang?: string;
+  hargaJualIdr?: number;
+  hargaJualTerverifikasi?: boolean;
+  beratPengirimanGram?: number;
+  beratPengirimanTerverifikasi?: boolean;
   referensiHarga?: string;
   imageUrl?: string;
   imageUrls?: string[];

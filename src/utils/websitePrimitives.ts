@@ -198,6 +198,19 @@ const medanTeksOpsional = (objek: Record<string, unknown>, medan: readonly strin
 const daftarTeksOpsional = (nilai: unknown): boolean =>
   nilai == null || (Array.isArray(nilai) && nilai.every((item) => typeof item === 'string'));
 
+const hargaJualValid = (objek: Record<string, unknown>): boolean =>
+  (objek.hargaJualIdr == null ||
+    (typeof objek.hargaJualIdr === 'number' && Number.isSafeInteger(objek.hargaJualIdr) && objek.hargaJualIdr > 0)) &&
+  (objek.hargaJualTerverifikasi == null || typeof objek.hargaJualTerverifikasi === 'boolean') &&
+  (objek.hargaJualTerverifikasi !== true || objek.hargaJualIdr != null);
+
+const beratPengirimanValid = (objek: Record<string, unknown>): boolean =>
+  (objek.beratPengirimanGram == null ||
+    (typeof objek.beratPengirimanGram === 'number' && Number.isSafeInteger(objek.beratPengirimanGram) && objek.beratPengirimanGram > 0)) &&
+  (objek.beratPengirimanTerverifikasi == null || typeof objek.beratPengirimanTerverifikasi === 'boolean') &&
+  (objek.beratPengirimanTerverifikasi !== true ||
+    (objek.beratPengirimanGram != null && typeof objek.kodeSKU === 'string' && objek.kodeSKU.trim().length > 0));
+
 const tautanSitusValid = (nilai: unknown): boolean =>
   nilai == null || (
     objekSitus(nilai) &&
@@ -271,10 +284,12 @@ export const adalahKonfigurasiSitus = (nilai: unknown): nilai is KonfigurasiSitu
   const produk = nilai.produk as { item: Record<string, unknown>[] };
   if (!produk.item.every((item) =>
     ['nama', 'kategori', 'produsen', 'nomorIzinEdar'].every((kunci) => typeof item[kunci] === 'string') &&
+    hargaJualValid(item) && beratPengirimanValid(item) &&
     daftarTeksOpsional(item.poinJual) && daftarTeksOpsional(item.peruntukan) &&
     daftarTeksOpsional(item.imageUrls) &&
     (item.varianSku == null || (Array.isArray(item.varianSku) && item.varianSku.every((varian) =>
-      objekSitus(varian) && typeof varian.id === 'string' && medanTeksOpsional(varian, MEDAN_ITEM_SITUS)
+      objekSitus(varian) && typeof varian.id === 'string' &&
+      medanTeksOpsional(varian, MEDAN_ITEM_SITUS) && hargaJualValid(varian) && beratPengirimanValid(varian)
     ))) &&
     (item.tanyaJawabTeknis == null || (Array.isArray(item.tanyaJawabTeknis) && item.tanyaJawabTeknis.every((tanyaJawab) =>
       objekSitus(tanyaJawab) && typeof tanyaJawab.pertanyaan === 'string' && typeof tanyaJawab.jawaban === 'string'

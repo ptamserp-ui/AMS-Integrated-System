@@ -153,11 +153,30 @@ export function produkKatalogUntukWebsite(
   katalog: ProdukKatalog[],
   pilihanWebsite: ProdukWebsite[]
 ): ProdukWebsite[] {
-  const statusTayang = new Map(pilihanWebsite.map((produk) => [produk.id, produk.isActive]));
-  return katalog.map((produk) => ({
-    ...produk,
-    isActive: statusTayang.get(produk.id) ?? false
-  }));
+  const pilihan = new Map(pilihanWebsite.map((produk) => [produk.id, produk]));
+  return katalog.map((produk) => {
+    const sebelumnya = pilihan.get(produk.id);
+    const pilihanVarian = new Map((sebelumnya?.varianSku ?? []).map((varian) => [varian.id, varian]));
+    return {
+      ...produk,
+      isActive: sebelumnya?.isActive ?? false,
+      hargaJualIdr: sebelumnya?.kodeSKU === produk.kodeSKU ? sebelumnya?.hargaJualIdr : undefined,
+      hargaJualTerverifikasi: sebelumnya?.kodeSKU === produk.kodeSKU ? sebelumnya?.hargaJualTerverifikasi : undefined,
+      beratPengirimanGram: sebelumnya?.kodeSKU === produk.kodeSKU ? sebelumnya?.beratPengirimanGram : undefined,
+      beratPengirimanTerverifikasi: sebelumnya?.kodeSKU === produk.kodeSKU ? sebelumnya?.beratPengirimanTerverifikasi : undefined,
+      varianSku: produk.varianSku.map((varian) => {
+        const lama = pilihanVarian.get(varian.id);
+        const skuSama = lama?.kodeSKU === varian.kodeSKU;
+        return {
+          ...varian,
+          hargaJualIdr: skuSama ? lama?.hargaJualIdr : undefined,
+          hargaJualTerverifikasi: skuSama ? lama?.hargaJualTerverifikasi : undefined,
+          beratPengirimanGram: skuSama ? lama?.beratPengirimanGram : undefined,
+          beratPengirimanTerverifikasi: skuSama ? lama?.beratPengirimanTerverifikasi : undefined
+        };
+      })
+    };
+  });
 }
 
 /** Sales tools select individual SKU rows, while the public website presents product families. */

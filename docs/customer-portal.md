@@ -26,10 +26,12 @@ Produksi tetap **NO-GO** sampai temuan P0 di [evaluasi staging](./evaluasi-stagi
 - [ ] **Tahap 6 — Pengujian dan validasi**
 - [ ] **Rilis staging Linux** (fitur aktif dengan flag, diuji dengan akun uji)
 - [ ] **Rilis produksi** (menunggu P0 ditutup dan persetujuan tertulis)
+- [ ] **Keranjang belanja akun e-commerce:** implementasi, penggabungan guest sesuai keputusan pengguna dan pengujian masih terbuka; tidak menggantikan keranjang RFQ.
 - [x] ✅ **Penyelarasan aksen biru — lokal Windows, 24 November 2026:** portal mengikuti token global biru `#2a6199` dan turunannya. Pemeriksaan browser form masuk dengan status API sintetis membuktikan tombol `#245382`, hover `#1e456c`, dan fokus `#2a6199`; TypeScript dan build lulus. Ini verifikasi visual, bukan login nyata atau deployment; Tahap 4–6 tetap terbuka.
 - [x] ✅ **Paket tema biru ter-deploy — Linux staging, 24 November 2026:** `ce6174e` aktif, `/akun` HTTP 200 dan CSS publik memuat token biru `#2a6199`; health Firebase connected/ready diverifikasi. Alur portal terautentikasi dan seluruh halaman belum diuji di staging; Tahap 4–6 tetap terbuka.
 - [x] ✅ **Penyelarasan status dokumentasi — lokal, 25 November 2026:** penanda historis dan status rilis `32aee94` diperjelas dengan acuan [evaluasi staging](./evaluasi-staging.md); tidak ada perubahan desain atau verifikasi login/pesanan baru. Tahap 4–6 tetap terbuka.
 - [x] ✅ **Pemeriksaan status publik portal — Linux staging, 1 Desember 2026:** GET `/api/customer/status` menghasilkan `enabled=true`, `authAvailable=true`, `registrationAvailable=false` dan belum ada versi privasi. Health menunjukkan store portal file dan identitas Firebase. Pemeriksaan baca-saja, bukan bukti login, registrasi atau pesanan; Tahap 4–6 dan aktivasi produksi tetap belum selesai.
+- [x] ✅ **Audit integrasi e-commerce — lokal Windows, 5 Desember 2026:** kode katalog, keranjang dan permintaan penawaran portal serta API dan store diperiksa sebagai masukan rancangan e-commerce. Laporan sesi memisahkan usulan checkout berbayar dari alur B2B yang ada; belum ada perubahan desain yang disetujui, implementasi baru atau pengujian staging. Tahap 4–6 tetap terbuka.
 
 ## 1. Keputusan desain
 
@@ -388,6 +390,11 @@ Tidak ada resource atau aksi RBAC baru. `tautkan` hanya menerima master `sales_p
 - [ ] Tutup P0-02 (pemeriksaan versi dasar sinkronisasi) sebelum konversi Sales Order portal dipakai oleh pengguna nyata.
 
 ## 8. Riwayat
+
+### 5 Desember 2026 — keputusan keranjang belanja akun
+
+- Keranjang belanja e-commerce direncanakan terpisah dari keranjang RFQ portal. Pengunjung memilih sendiri untuk menggabungkan guest ke akun; jumlah item yang sama dijumlahkan dan guest dikosongkan hanya setelah penyimpanan akun berhasil.
+- Implementasi dan uji belum dilakukan. Retry idempoten, timeout, konflik antarperangkat dan kegagalan penyimpanan guest harus ditangani sebelum fitur dinyatakan selesai; tidak ada perubahan pada alur RFQ existing.
 
 ### 1 Desember 2026 — evaluasi status publik dan pekerjaan lanjutan
 

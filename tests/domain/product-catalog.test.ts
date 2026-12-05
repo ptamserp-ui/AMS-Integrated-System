@@ -13,6 +13,53 @@ import {
   selaraskanKontenOperasional,
   sinkronkanKonten
 } from '../../src/utils/website';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { beratPengirimanItem, cocokPencarianProduk, paginasiKatalog, terapkanVarianProduk } from '../../src/utils/productCatalogPrimitives';
+import { SeksiProdukPublik } from '../../src/components/modules/website/site/PublicCatalogSection';
+
+describe('katalog publik: pencarian dan halaman', () => {
+  it('menemukan produk berdasarkan SKU dan model varian tanpa mengubah pencarian produk lama', () => {
+    const [produk] = buatKatalogProdukDariDaftarHarga();
+    if (!produk) throw new Error('Data rujukan produk tidak tersedia');
+    const varian = { ...produk.varianSku[0]!, kodeSKU: 'VAR-UJI-123', tipeModel: 'Model-varian-unik' };
+    const item = { ...produk, kodeSKU: 'SKU-INDUK', varianSku: [varian] };
+    expect(cocokPencarianProduk(item, 'var-uji-123')).toBe(true);
+    expect(cocokPencarianProduk(item, 'model-varian-unik')).toBe(true);
+    expect(cocokPencarianProduk(item, 'SKU-INDUK')).toBe(true);
+    expect(cocokPencarianProduk(item, item.nama)).toBe(true);
+    expect(cocokPencarianProduk(item, 'tidak-ada')).toBe(false);
+  });
+
+  it('membatasi halaman dan menyesuaikan halaman saat jumlah hasil berkurang', () => {
+    const items = Array.from({ length: 25 }, (_, index) => index);
+    expect(paginasiKatalog(items, 2, 12)).toEqual({
+      items: items.slice(12, 24), halamanAktif: 2, jumlahHalaman: 3, awal: 12
+    });
+    expect(paginasiKatalog(items.slice(0, 3), 3, 12)).toEqual({
+      items: [0, 1, 2], halamanAktif: 1, jumlahHalaman: 1, awal: 0
+    });
+    expect(paginasiKatalog([], 1, 12)).toMatchObject({ items: [], halamanAktif: 1, awal: 0 });
+  });
+
+  it('merender satu halaman katalog dan mempertahankan ringkasan beranda', () => {
+    const cfg = bangunKontenDefault({
+      izinEdar: [], sertifikat: [], pemasok: [], pelanggan: [], kampanye: [], teritorial: [],
+      stok: [], pengetahuanProduk: [], skemaHarga: [], rebate: [], garansi: [], produkKatalog: []
+    });
+    cfg.produk.isActive = true;
+    cfg.produk.item = buatKatalogProdukDariDaftarHarga().slice(0, 13).map((produk) => ({ ...produk, isActive: true }));
+    const html = renderToString(createElement(SeksiProdukPublik, { cfg, ke: () => {} }));
+    expect(html).toContain('Halaman katalog');
+    expect(html.replaceAll('<!-- -->', '')).toContain('1–12');
+    expect(html).toContain(cfg.produk.item[11]!.nama);
+    expect(html).not.toContain(cfg.produk.item[12]!.nama);
+    const ringkas = renderToString(createElement(SeksiProdukPublik, { cfg, ke: () => {}, batasProduk: 3 }));
+    expect(ringkas).not.toContain('Halaman katalog');
+    expect(ringkas).toContain(cfg.produk.item[2]!.nama);
+    expect(ringkas).not.toContain(cfg.produk.item[3]!.nama);
+  });
+});
 
 describe('katalog rujukan daftar harga AMS V6', () => {
   it('memuat seluruh 114 baris sebagai referensi, bukan produk terverifikasi atau tayang', () => {
@@ -107,6 +154,46 @@ describe('katalog rujukan daftar harga AMS V6', () => {
 
     expect(terpilih.map((produk) => produk.id)).toEqual(katalog.map((produk) => produk.id));
     expect(terpilih.map((produk) => produk.isActive)).toEqual([true, false, false]);
+  });
+
+  it('mempertahankan harga CMS saat sinkronisasi tetapi melepasnya ketika SKU berubah', () => {
+    const [produk] = buatKatalogProdukDariDaftarHarga();
+    if (!produk) throw new Error('Data rujukan produk tidak tersedia');
+    const lama = {
+      ...produk, isActive: true,
+      varianSku: produk.varianSku.map((varian) => ({
+        ...varian, hargaJualIdr: 10000, hargaJualTerverifikasi: true
+      }))
+    };
+    const [sama] = produkKatalogUntukWebsite([produk], [lama]);
+    expect(sama?.varianSku?.[0]).toMatchObject({ hargaJualIdr: 10000, hargaJualTerverifikasi: true });
+    const berubah = { ...produk, varianSku: [{ ...produk.varianSku[0]!, kodeSKU: 'SKU-BARU' }] };
+    const [hasil] = produkKatalogUntukWebsite([berubah], [lama]);
+    expect(hasil?.varianSku?.[0]?.hargaJualIdr).toBeUndefined();
+    expect(hasil?.varianSku?.[0]?.hargaJualTerverifikasi).toBeUndefined();
+  });
+
+  it('menjaga berat kemasan pada SKU yang sama dan tidak meminjam berat induk untuk varian lain', () => {
+    const [produk] = buatKatalogProdukDariDaftarHarga();
+    if (!produk) throw new Error('Data rujukan produk tidak tersedia');
+    const lama = {
+      ...produk, beratPengirimanGram: 900, beratPengirimanTerverifikasi: true,
+      varianSku: produk.varianSku.map((varian) => ({
+        ...varian, beratPengirimanGram: 500, beratPengirimanTerverifikasi: true
+      }))
+    };
+    const [sama] = produkKatalogUntukWebsite([produk], [lama]);
+    expect(sama).toMatchObject({ beratPengirimanGram: 900, beratPengirimanTerverifikasi: true });
+    expect(sama?.varianSku?.[0]).toMatchObject({ beratPengirimanGram: 500, beratPengirimanTerverifikasi: true });
+    const berubah = { ...produk, varianSku: [{ ...produk.varianSku[0]!, kodeSKU: 'SKU-BARU' }] };
+    const [hasil] = produkKatalogUntukWebsite([berubah], [lama]);
+    expect(hasil?.varianSku?.[0]?.beratPengirimanGram).toBeUndefined();
+    expect(hasil?.varianSku?.[0]?.beratPengirimanTerverifikasi).toBeUndefined();
+    expect(beratPengirimanItem(terapkanVarianProduk(lama, berubah.varianSku[0]!))).toBeUndefined();
+    expect(beratPengirimanItem(terapkanVarianProduk(lama, lama.varianSku[0]!))).toBe(500);
+    expect(beratPengirimanItem({ beratPengirimanGram: 500, beratPengirimanTerverifikasi: false })).toBeUndefined();
+    const legacy = normalisasiProdukKatalog({ ...lama, varianSku: [] });
+    expect(legacy.varianSku[0]).toMatchObject({ beratPengirimanGram: 900, beratPengirimanTerverifikasi: true });
   });
 
   it('otomatis memunculkan produk baru dari Product Catalog ke CMS Website dan mempertahankannya saat publish', () => {
