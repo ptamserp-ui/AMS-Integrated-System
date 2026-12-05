@@ -727,7 +727,7 @@ export interface PengajuanPurchaseOrder {
   totalNilai: number;
   catatanPJT: string;
   namaProduk: string;
-  kodeSKU?: string;
+  kodeSKU: string;
   jumlahUnit: number;
   hargaSatuan: number;
 }

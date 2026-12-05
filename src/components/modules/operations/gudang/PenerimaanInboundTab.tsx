@@ -8,6 +8,7 @@ import {
   UserRole
 } from '../../../../types';
 import { kodeBinDariLokasi, statusUnitStok, tentukanTempatSimpan } from '../../../../utils/gudang';
+import { sisaPenerimaanPO } from '../../../../utils/penerimaanPO';
 import {
   BadgeCheck,
   CheckCircle2,
@@ -104,13 +105,11 @@ export default function PenerimaanInboundTab({
     qtyDipesan: 0,
     qtyDiterima: 0,
     qtyDitolak: 0,
+    alasanPenolakan: '',
     hargaBeliUnitIDR: 0,
     biayaPengirimanIDR: 0,
     satuan: 'Unit',
     butuhUjiFungsi: true,
-    hasilUjiFungsi: 'Belum Diuji' as TerimaBarang['hasilUjiFungsi'],
-    hasilQCMasuk: 'Karantina (Hold)' as TerimaBarang['hasilQCMasuk'],
-    nomorLaporanQC: 'QC/INB/2024/019',
     binManual: '',
     alasanManual: '',
     tanggalProduksi: '',
@@ -177,6 +176,10 @@ export default function PenerimaanInboundTab({
       setPesan({ tipe: 'tolak', teks: 'Biaya pengiriman harus berupa angka IDR yang valid dan tidak negatif.' });
       return;
     }
+    if (formBaru.qtyDitolak > 0 && !formBaru.alasanPenolakan.trim()) {
+      setPesan({ tipe: 'tolak', teks: 'Masukkan alasan untuk barang yang ditolak saat penerimaan.' });
+      return;
+    }
     if (rekomendasiPutAway.penolakan || !rekomendasiPutAway.bin) {
       setPesan({
         tipe: 'tolak',
@@ -186,22 +189,28 @@ export default function PenerimaanInboundTab({
     }
 
     const po = poList.find((p) => p.id === formBaru.purchaseOrderId);
-    if (!po || po.status === 'Diajukan') {
+    if (!po || !['Disetujui Purchasing', 'Disetujui PJT', 'Dalam Pengiriman', 'Tiba di Gudang'].includes(po.status)) {
       setPesan({ tipe: 'tolak', teks: 'Pilih PO yang sudah disetujui di Purchasing sebelum mencatat penerimaan.' });
       return;
     }
-    if (po.kodeSKU && po.kodeSKU !== formBaru.kodeSKU.trim()) {
+    const sisa = sisaPenerimaanPO(po, terimaList);
+    if (!sisa.ok) {
+      setPesan({ tipe: 'tolak', teks: sisa.pesan });
+      return;
+    }
+    if (po.kodeSKU !== formBaru.kodeSKU.trim()) {
       setPesan({ tipe: 'tolak', teks: 'SKU penerimaan tidak sesuai dengan PO yang dipilih.' });
       return;
     }
-    const qtyDipesan = po.jumlahUnit ?? Number(formBaru.qtyDipesan);
-    const selisih = Number(formBaru.qtyDiterima) !== qtyDipesan;
+    if (!Number.isSafeInteger(formBaru.qtyDiterima) || formBaru.qtyDiterima < 0 ||
+        !Number.isSafeInteger(formBaru.qtyDitolak) || formBaru.qtyDitolak < 0 ||
+        (formBaru.qtyDiterima === 0 && formBaru.qtyDitolak === 0) || formBaru.qtyDiterima > sisa.sisa) {
+      setPesan({ tipe: 'tolak', teks: `Jumlah tidak valid atau melebihi sisa PO (${sisa.sisa}).` });
+      return;
+    }
+    const qtyDipesan = sisa.jumlah;
     const statusMatching: TerimaBarang['statusMatching'] =
-      Number(formBaru.qtyDiterima) === 0 && Number(formBaru.qtyDitolak) > 0
-        ? 'Ditolak Penerimaan'
-        : selisih
-          ? 'Selisih Jumlah'
-          : 'Cocok';
+      formBaru.qtyDiterima === 0 ? 'Ditolak Penerimaan' : 'Cocok';
 
     const urut = terimaList.reduce((m, t) => Math.max(m, Number(t.id.replace(/\D/g, '')) || 0), 0) + 1;
     const nomorTerima = `GRN/CDAKB/${dariAcuan.getFullYear()}/${String(urut).padStart(3, '0')}`;
@@ -230,13 +239,13 @@ export default function PenerimaanInboundTab({
           tanggalProduksi: formBaru.tanggalProduksi || undefined,
           coaUrl: formBaru.coaUrl.trim() || undefined,
           daftarSerial: formBaru.daftarSerial.split(',').map((s) => s.trim()).filter(Boolean),
-          alasanPenolakan: Number(formBaru.qtyDitolak) > 0 ? 'Kemasan penyok saat inspeksi dock' : ''
+          alasanPenolakan: formBaru.qtyDitolak > 0 ? formBaru.alasanPenolakan.trim() : ''
         }
       ],
-      hasilQCMasuk: formBaru.hasilQCMasuk,
+      hasilQCMasuk: 'Karantina (Hold)',
       butuhUjiFungsi: formBaru.butuhUjiFungsi,
-      hasilUjiFungsi: formBaru.butuhUjiFungsi ? formBaru.hasilUjiFungsi : 'Lolos Parameter Klinis',
-      nomorLaporanQC: formBaru.nomorLaporanQC.trim(),
+      hasilUjiFungsi: 'Belum Diuji',
+      nomorLaporanQC: '',
       labelDicetak: false,
       rfidDitempel: false,
       sudahDipostingKeStok: false,
@@ -244,13 +253,19 @@ export default function PenerimaanInboundTab({
       catatan: rekomendasiPutAway.keterangan
     };
 
-    db.addTerimaBarang(baru);
+    try {
+      db.addTerimaBarang(baru);
+    } catch (error) {
+      setPesan({
+        tipe: 'tolak',
+        teks: error instanceof Error ? `Penerimaan gagal dicatat: ${error.message}` : 'Penerimaan gagal dicatat.'
+      });
+      return;
+    }
     setModalBaru(false);
     setPesan({
-      tipe: selisih ? 'tolak' : 'sukses',
-      teks: selisih
-        ? `Dokumen ${nomorTerima} dicatat dengan status "Selisih Jumlah" (diterima ${baru.baris[0].qtyDiterima} vs PO ${baru.baris[0].qtyDipesan}) — pelepasan ke rak ditahan sampai rekonsiliasi PO selesai.`
-        : `Dokumen ${nomorTerima} berhasil dicatat dengan arah rak ${kodeBinDariLokasi(rekomendasiPutAway.bin)}.`
+      tipe: 'sukses',
+      teks: `Dokumen ${nomorTerima} dicatat sebagai draf lokal. Sisa PO menurut data lokal: ${sisa.sisa - formBaru.qtyDiterima}. Tunggu validasi dan sinkronisasi server.`
     });
     segarkan();
   };
@@ -262,6 +277,12 @@ export default function PenerimaanInboundTab({
       return;
     }
     if (!targetQc) return;
+    if (formQc.hasilQCMasuk === 'Lolos (Released)' &&
+        (!formQc.nomorLaporanQC.trim() ||
+          (targetQc.butuhUjiFungsi && formQc.hasilUjiFungsi !== 'Lolos Parameter Klinis'))) {
+      setPesan({ tipe: 'tolak', teks: 'QC released memerlukan nomor laporan dan uji fungsi yang diwajibkan harus lulus.' });
+      return;
+    }
     db.ubahTerimaBarang(
       targetQc.id,
       {
@@ -621,7 +642,7 @@ export default function PenerimaanInboundTab({
       {modalBaru && (
         <Modal
           judul="Catat Penerimaan Barang Masuk (Inbound GRN)"
-          keterangan="PO baru menyediakan jumlah untuk pencocokan; PO lama tanpa jumlah memerlukan verifikasi manual. Barang masuk ditahan dalam karantina sampai disetujui."
+          keterangan="Penerimaan parsial diperbolehkan. PO tanpa SKU atau jumlah harus direkonsiliasi terlebih dahulu. Draf menunggu validasi server dan QC."
           onClose={() => setModalBaru(false)}
         >
           <form onSubmit={simpanDokumenInbound} className="space-y-3 text-xs">
@@ -643,7 +664,7 @@ export default function PenerimaanInboundTab({
                   className={inputClass}
                 >
                   <option value="">Pilih PO yang disetujui</option>
-                  {poList.filter((p) => p.status !== 'Diajukan').map((p) => (
+                  {poList.filter((p) => ['Disetujui Purchasing', 'Disetujui PJT', 'Dalam Pengiriman', 'Tiba di Gudang'].includes(p.status)).map((p) => (
                     <option key={p.id} value={p.id}>{p.nomorPO} — {p.namaPemasok}</option>
                   ))}
                 </select>
@@ -762,7 +783,7 @@ export default function PenerimaanInboundTab({
                   min={1}
                   required
                   value={formBaru.qtyDipesan}
-                  readOnly={poList.find((po) => po.id === formBaru.purchaseOrderId)?.jumlahUnit !== undefined}
+                  readOnly
                   onChange={(e) => setFormBaru({ ...formBaru, qtyDipesan: Number(e.target.value) })}
                   className={`${inputClass} tabular-nums`}
                 />
@@ -803,6 +824,15 @@ export default function PenerimaanInboundTab({
               </div>
             </div>
 
+            {formBaru.qtyDitolak > 0 && (
+              <div>
+                <label className={labelClass} htmlFor="alasan-penolakan-inbound">Alasan Penolakan</label>
+                <input id="alasan-penolakan-inbound" type="text" required value={formBaru.alasanPenolakan}
+                  onChange={(e) => setFormBaru({ ...formBaru, alasanPenolakan: e.target.value })}
+                  className={inputClass} />
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={labelClass}>Harga Beli Aktual per Unit (IDR)</label>
@@ -833,41 +863,16 @@ export default function PenerimaanInboundTab({
               Nilai persediaan memakai harga beli aktual; ongkir hanya dicatat sebagai biaya pengiriman dan tidak dikapitalisasi.
             </p>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={labelClass}>Hasil QC Incoming Awal</label>
-                <select
-                  value={formBaru.hasilQCMasuk}
-                  onChange={(e) => setFormBaru({ ...formBaru, hasilQCMasuk: e.target.value as TerimaBarang['hasilQCMasuk'] })}
-                  className={inputClass}
-                >
-                  <option value="Lolos (Released)">Lolos (Released)</option>
-                  <option value="Karantina (Hold)">Karantina (Hold)</option>
-                  <option value="Tolak (Rejected)">Tolak (Rejected)</option>
-                </select>
-              </div>
-              <div>
-                <label className="flex items-center gap-1.5 font-semibold text-slate-700 mb-1">
-                  <input
-                    type="checkbox"
-                    checked={formBaru.butuhUjiFungsi}
-                    onChange={(e) => setFormBaru({ ...formBaru, butuhUjiFungsi: e.target.checked })}
-                  />
-                  <span>Wajib Uji Fungsi Elektromedik</span>
-                </label>
-                {formBaru.butuhUjiFungsi && (
-                  <select
-                    value={formBaru.hasilUjiFungsi}
-                    onChange={(e) => setFormBaru({ ...formBaru, hasilUjiFungsi: e.target.value as TerimaBarang['hasilUjiFungsi'] })}
-                    className={inputClass}
-                  >
-                    <option value="Belum Diuji">Belum Diuji</option>
-                    <option value="Lolos Parameter Klinis">Lolos Parameter Klinis</option>
-                    <option value="Perlu Penyetelan">Perlu Penyetelan</option>
-                    <option value="Tidak Layak Pakai">Tidak Layak Pakai</option>
-                  </select>
-                )}
-              </div>
+            <div>
+              <p className="text-slate-600">Penerimaan baru berstatus karantina dan menunggu evaluasi QC.</p>
+              <label className="mt-2 flex items-center gap-1.5 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={formBaru.butuhUjiFungsi}
+                  onChange={(e) => setFormBaru({ ...formBaru, butuhUjiFungsi: e.target.checked })}
+                />
+                <span>Wajib Uji Fungsi Elektromedik</span>
+              </label>
             </div>
 
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">

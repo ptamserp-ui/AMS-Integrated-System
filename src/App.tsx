@@ -21,6 +21,7 @@ import {
   akhiriSesi,
   ambilSesiServer,
   bacaSesi,
+  bolehAksesExecutive,
   bolehAksesModul as bolehAksesModulSesi,
   EVENT_SESI_BERAKHIR,
   keluarDariServer,
@@ -237,7 +238,7 @@ function Dasbor({
   const currentRole: UserRole = sesi.peran;
   const aksesAktif: AksesEfektif = useMemo(() => {
     const diizinkan: ModuleNavId[] = SEMUA_ID_MODUL.filter((id) =>
-      bolehAksesModulSesi(sesi, id)
+      id === 'overview' ? bolehAksesExecutive(sesi) : bolehAksesModulSesi(sesi, id)
     );
     return {
       aksesPenuh: diizinkan.length === SEMUA_ID_MODUL.length,
@@ -247,7 +248,7 @@ function Dasbor({
   }, [sesi]);
 
   const [activeTab, setActiveTab] = useState<NavId>(() => {
-    if (bolehAksesModulSesi(sesi, 'overview')) return 'overview';
+    if (aksesAktif.modulDiizinkan.includes('overview')) return 'overview';
     return aksesAktif.modulDiizinkan[0] || 'overview';
   });
   const [itSubTab, setItSubTab] = useState<ITSubTabId>('traceability');
@@ -281,13 +282,12 @@ function Dasbor({
     const unsub = db.subscribeRemoteUpdate((keys, reason) => {
       if (reason === 'hydrate-public') return;
       // Modul yang sudah mengelola state sinkronisasinya sendiri tidak perlu remount penuh
-      if (activeTab === 'website' || activeTab === 'it-traceability' || activeTab === 'product-catalog') return;
+      if (activeTab === 'website' || activeTab === 'it-traceability' || activeTab === 'product-catalog' || activeTab === 'overview') return;
 
       const relevan = keys.some((k) => {
         if (k === 'all') return true;
-        if (k === 'audit_trail') return activeTab === 'overview';
         const target = modulUntukKunciSync(k);
-        return activeTab === 'overview' || target === activeTab || target === 'all';
+        return target === activeTab || target === 'all';
       });
       if (!relevan) return;
 
@@ -448,8 +448,6 @@ function Dasbor({
             {activeTab === 'overview' && (
               <ExecutiveOverview
                 onSelectModule={(mod) => setActiveTab(mod)}
-                onOpenTraceability={() => setIsTraceabilityOpen(true)}
-                onOpenPrintModal={() => setIsPrintModalOpen(true)}
                 aksesAktif={aksesAktif}
               />
             )}

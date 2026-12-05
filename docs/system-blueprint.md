@@ -48,8 +48,10 @@ graph TD
 
 ### A. Executive Overview & Website
 1. **Executive Overview (`overview`):**
-   - Dashboard eksekutif CDAKB & ISO 13485.
-   - Indikator Kinerja Utama (KPI), status kepatuhan NIE, ambang stok, dan akses cepat ke modul utama.
+   - Ringkasan agregat dari data server untuk Manajemen dengan izin `overview:view` dan Developer tersembunyi; tidak menampilkan identitas atau gaji.
+   - Periode tanggal inklusif untuk jenis rekaman bertanggal yang didukung, serta kondisi terkini terpisah untuk snapshot Website, Product Catalog dan baris stok. Angka bukan seluruh aktivitas tiap modul atau bukti transaksi selesai.
+   - Perubahan sync memicu permintaan ulang melalui WebSocket; pemeriksaan berkala setiap 15 detik adalah cadangan. Data offline yang belum tersinkron tidak termasuk. Sumber yang belum tersedia tidak dianggap nol.
+   - Shortcut cetak lama di Overview dihapus karena membuka format dokumen regulasi, bukan ringkasan direksi; akses ketelusuran tetap tersedia melalui navigasi berizin.
 2. **Situs Web Publik & Portal Remedi (`website`):**
    - Manajemen konten publik perusahaan, katalog alkes, pengumuman regulasi, dan draf publikasi situs web.
 
@@ -167,7 +169,7 @@ Inventaris berikut merujuk kode repository, bukan jaminan semua fitur telah diuj
 
 | No | Modul & Kode | Frontend Stack & UI Components | Backend & Data Layer | Engine / Algoritma Khusus |
 |:---|:---|:---|:---|:---|
-| 1 | **Executive Overview** (`overview`) | React, kartu KPI dan grafik | Membaca data bersama melalui manajer data klien | Agregasi indikator; label koneksi eksternal dan sensor pada UI bukan bukti integrasi live |
+| 1 | **Executive Overview** (`overview`) | React, filter tanggal, grafik rekaman dan kartu kondisi terkini | Endpoint agregat Express membaca store sync server; invalidasi WebSocket dan polling cadangan | Menghitung jenis rekaman yang dijelaskan pada UI, bukan semua aktivitas; seed yang dikenali dikecualikan dari koleksi operasional |
 | 2 | **Situs Web & CMS** (`website`) | React, editor seksi/konten, preview dan situs publik `/web` | Express, snapshot/draf website, media dan Firebase sesuai konfigurasi | Rendering seksi, publikasi server dan antrean RFQ; lihat [blueprint CMS](./blueprint-website-cms.md) |
 | 3 | **Regulatory Affairs / PJT** (`ra-pjt`) — arsip | Layar modul tidak aktif | Data izin edar dan sertifikat bersama masih digunakan berdasarkan izin | Validasi dan referensi NIE pada modul aktif; tidak menyiratkan layar RA aktif |
 | 4 | **Quality Assurance / CAPA** (`qa-mutu`) — arsip | Layar modul tidak aktif | Data mutu bersama dipertahankan untuk akses yang berwenang | Tidak menyiratkan workflow QA aktif dari menu |
@@ -194,8 +196,8 @@ Integrasi LKPP, SATUSEHAT, perangkat fisik, pembayaran dan layanan eksternal tid
 
 Alur berikut menggambarkan integrasi yang tersedia di kode, bukan jaminan transaksi atomik, pemisahan tugas atau keberhasilan UAT:
 
-1. **Sales/Gudang → Purchasing → inbound:** pengajuan PO memakai API server; PO yang disetujui dapat dipilih pada form penerimaan Gudang. Pencocokan dan posting inbound masih berbasis klien dan belum merupakan transaksi server atomik.
-2. **Inbound → stok/QC:** form penerimaan menyimpan status QC dan uji fungsi; alur Gudang memakai status tersebut untuk posting atau karantina. Pemisahan tugas pada input keputusan awal masih perlu diperbaiki dan diverifikasi; jangan mengasumsikan seluruh pelepasan telah diperiksa petugas QC.
+1. **Sales/Gudang → Purchasing → inbound:** pengajuan PO memakai API server dan mewajibkan SKU serta jumlah; PO yang disetujui dapat dipilih pada form penerimaan. Server memvalidasi penerimaan parsial terhadap sisa PO pada penulisan sync dengan versi koleksi, tidak mengurangi sisa untuk jumlah ditolak, dan menolak kelebihan. PO lama tanpa jumlah/SKU atau riwayat yang tidak konsisten memerlukan rekonsiliasi; draf offline belum diterima server sampai sinkronisasi berhasil.
+2. **Inbound → stok/QC:** penerimaan baru dimulai dalam karantina dan belum diuji; server membatasi perubahan keputusan QC kepada QC Officer atau Developer tersembunyi dan memeriksa laporan serta uji fungsi sebelum released. Penjaga klien menahan posting jika offline, identitas sync belum siap, penerimaan masih dalam antrean, pencocokan PO belum selesai, atau uji fungsi yang diperlukan belum lulus untuk status released. Posting stok dan jejak masih beberapa penulisan klien, bukan transaksi server atomik atau perlindungan seluruh jalur mutasi stok.
 3. **Gudang → Sales:** Sales menggunakan data stok bersama dan logika alokasi FEFO. Ini belum membuktikan reservasi stok atomik lintas seluruh penulis.
 4. **Product Catalog → Website:** master produk memakai koleksi sync; perubahan yang diterima server dapat menyelaraskan snapshot Website yang telah terbit. Penyuntingan bersamaan dan UAT staging masih perlu diuji.
 5. **Recall, Finance dan audit:** data recall bersama masih dipakai Gudang, tetapi layar PMS diarsipkan. Finance diarsipkan dan bukan alur ledger aktif. IT menyediakan audit dan verifikasi rantai hash pergerakan Gudang; ini bukan bukti bahwa setiap mutasi seluruh modul tercatat secara immutable.

@@ -63,7 +63,7 @@ export function buatPengajuanPO(
       typeof data.hargaSatuan !== 'number' || !Number.isSafeInteger(data.hargaSatuan) || data.hargaSatuan <= 0 ||
       data.totalNilai !== data.jumlahUnit * data.hargaSatuan ||
       typeof data.namaProduk !== 'string' || !data.namaProduk.trim() || data.namaProduk.length > 300 ||
-      (data.kodeSKU !== undefined && (typeof data.kodeSKU !== 'string' || data.kodeSKU.length > 100)) ||
+      typeof data.kodeSKU !== 'string' || !data.kodeSKU.trim() || data.kodeSKU.length > 100 ||
       typeof data.catatanPJT !== 'string' || !data.catatanPJT.trim() || data.catatanPJT.length > 2000) {
     return { ok: false, message: 'Tanggal, nilai, atau catatan pengajuan PO tidak valid.' };
   }
@@ -89,7 +89,7 @@ export function buatPengajuanPO(
       sumberPengajuan: sumber,
       pengajuId: actorId,
       namaProduk: data.namaProduk.trim(),
-      ...(typeof data.kodeSKU === 'string' && data.kodeSKU.trim() ? { kodeSKU: data.kodeSKU.trim() } : {}),
+      kodeSKU: data.kodeSKU.trim(),
       jumlahUnit: data.jumlahUnit,
       hargaSatuan: data.hargaSatuan
     }

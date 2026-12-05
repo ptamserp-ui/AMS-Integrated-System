@@ -24,6 +24,7 @@ export default function PengajuanPOModal({ sumber, produk = '', kodeSKU, jumlah 
   const [estimasiTiba, setEstimasiTiba] = useState(estimasi.toISOString().slice(0, 10));
   const [qty, setQty] = useState(Math.max(1, jumlah));
   const [harga, setHarga] = useState(0);
+  const [sku, setSku] = useState(kodeSKU ?? '');
   const [catatan, setCatatan] = useState(produk);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -31,8 +32,8 @@ export default function PengajuanPOModal({ sumber, produk = '', kodeSKU, jumlah 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!pemasokId || !Number.isSafeInteger(qty) || qty < 1 || !Number.isSafeInteger(harga) || harga < 1 ||
-        !Number.isSafeInteger(qty * harga) || !catatan.trim()) {
-      setError('Pilih pemasok dan isi jumlah, harga satuan, serta keterangan produk yang valid.');
+        !Number.isSafeInteger(qty * harga) || !catatan.trim() || !sku.trim()) {
+      setError('Pilih pemasok dan isi SKU, jumlah, harga satuan, serta keterangan produk yang valid.');
       return;
     }
     setSending(true);
@@ -40,7 +41,7 @@ export default function PengajuanPOModal({ sumber, produk = '', kodeSKU, jumlah 
     try {
       const po = await db.ajukanPurchaseOrder({
         id, sumber, pemasokId, tanggalPO, estimasiTiba, totalNilai: qty * harga,
-        namaProduk: catatan.trim(), kodeSKU, jumlahUnit: qty, hargaSatuan: harga,
+        namaProduk: catatan.trim(), kodeSKU: sku.trim(), jumlahUnit: qty, hargaSatuan: harga,
         catatanPJT: `${qty} unit × Rp ${harga} — ${catatan.trim()}`
       });
       onSaved(po);
@@ -68,6 +69,7 @@ export default function PengajuanPOModal({ sumber, produk = '', kodeSKU, jumlah 
           <div><label className={labelClass} htmlFor="po-jumlah">Jumlah unit</label><input id="po-jumlah" type="number" min="1" step="1" required value={qty} onChange={(e) => setQty(Number(e.target.value))} className={inputClass} /></div>
           <div><label className={labelClass} htmlFor="po-harga">Harga satuan (Rp)</label><input id="po-harga" type="number" min="1" step="1" required value={harga} onChange={(e) => setHarga(Number(e.target.value))} className={inputClass} /></div>
         </div>
+        <div><label className={labelClass} htmlFor="po-sku">Kode SKU</label><input id="po-sku" required maxLength={100} value={sku} onChange={(e) => setSku(e.target.value)} className={inputClass} /></div>
         <div><label className={labelClass} htmlFor="po-catatan">Produk dan catatan</label><textarea id="po-catatan" required maxLength={1900} value={catatan} onChange={(e) => setCatatan(e.target.value)} className={inputClass} /></div>
         <p>Perkiraan total: Rp {(qty * harga).toLocaleString('id-ID')}.</p>
         <div className="flex justify-end gap-2">

@@ -67,7 +67,7 @@ export function isValidSyncKey(key: string): boolean {
 }
 
 function dipertahankanSaatReset(key: string): boolean {
-  return isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok';
+  return isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
 }
 
 export function mapSyncKeyToResource(key: string): RbacResourceId {
@@ -355,7 +355,7 @@ export function canWriteSyncKey(role: RoleDefinition, key: string): boolean {
 }
 
 export function canDeleteSyncKey(role: RoleDefinition, key: string): boolean {
-  if (key === 'purchase_order' || key === 'pemasok') return false;
+  if (key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan') return false;
   if (isLegacyRbacSyncKey(key) || key === KUNCI_RFQ_WEBSITE || isFinanceSyncKey(key)) return false;
   if (isHrisPersonalSyncKey(key)) {
     if (role.id === 'developer_it_support') return true;
@@ -808,7 +808,7 @@ export class ServerDataSyncStore {
     for (const [key, item] of Object.entries(cloudEntries)) {
       if (!isValidSyncKey(key) || isLegacyRbacSyncKey(key) || !item || item.value === undefined) continue;
       const existing = entries[key];
-      if (key === 'purchase_order' && existing) continue;
+      if ((key === 'purchase_order' || key === 'gudang_penerimaan') && existing) continue;
       if (key === KUNCI_RFQ_WEBSITE) {
         const gabungan = gabungkanRfqWebsite(existing?.value, item.value);
         if (existing && Array.isArray(existing.value) && gabungan.length === existing.value.length) continue;

@@ -70,6 +70,7 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
   let pjtToken = '';
   let salesToken = '';
   let gudangToken = '';
+  let managementToken = '';
 
   async function request<T>(
     endpoint: string,
@@ -207,7 +208,8 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
       ['payroll.test', 'payroll_manager', ''],
       ['pjt.test', 'pjt', ''],
       ['sales.test', 'sales_manager', 'EMP-02'],
-      ['gudang.test', 'kepala_gudang', '']
+      ['gudang.test', 'kepala_gudang', ''],
+      ['management.test', 'management', '']
     ]) {
       expect((await request('/api/rbac/users', 'POST', developerToken, {
         username, roleId, employeeId, fullName: username, password: 'TestPassword123!'
@@ -225,6 +227,7 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     pjtToken = await login('pjt.test');
     salesToken = await login('sales.test');
     gudangToken = await login('gudang.test');
+    managementToken = await login('management.test');
   }, 30000);
 
   afterAll(async () => {
@@ -246,6 +249,51 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     if (tempDir && fs.existsSync(tempDir)) fs.rmSync(tempDir, { recursive: true, force: true });
   }, 10000);
 
+  it('membatasi ringkasan lintas modul dan tidak mengungkap data HRIS mentah', async () => {
+    const url = '/api/executive/overview?from=2026-12-01&to=2026-12-31';
+    expect((await request('/api/sync/keys/hris_absensi', 'PUT', developerToken, {
+      value: [
+        { id: 'attendance-1', karyawanId: 'EMP-01', nama: 'Pegawai Satu', tanggal: '2026-12-01' },
+        { id: 'attendance-2', karyawanId: 'EMP-02', nama: 'Pegawai Dua', tanggal: '2027-01-01' }
+      ]
+    })).status).toBe(200);
+    expect((await request(url)).status).toBe(401);
+    expect((await request(url, 'GET', salesToken)).status).toBe(403);
+    expect((await request(url, 'GET', pjtToken)).status).toBe(403);
+    expect((await request(url, 'GET', payrollToken)).status).toBe(403);
+    const management = await request<{ metrics: Array<{ module: string; value: number | null }> }>(url, 'GET', managementToken);
+    expect(management.status).toBe(200);
+    expect(management.body.metrics.length).toBeGreaterThan(0);
+    expect(management.body.metrics.find((metric) => metric.module === 'hrd-pelatihan')?.value).toBe(1);
+    expect(JSON.stringify(management.body)).not.toContain('Pegawai Satu');
+    expect(JSON.stringify(management.body)).not.toContain('gajiPokok');
+    expect(JSON.stringify(management.body)).not.toContain('rahasia');
+    expect((await request(url, 'GET', developerToken)).status).toBe(200);
+    expect((await request('/api/executive/overview?from=2026-02-29&to=2026-03-01', 'GET', managementToken)).status).toBe(400);
+  });
+
+  it('memberi sinyal realtime tanpa data koleksi hanya kepada Manajemen', async () => {
+    const url = `${baseUrl.replace('http:', 'ws:')}/api/sync/ws`;
+    const managementSocket = new WebSocket(`${url}?token=${encodeURIComponent(managementToken)}`);
+    const salesSocket = new WebSocket(`${url}?token=${encodeURIComponent(salesToken)}`);
+    const salesMessages: JsonRecord[] = [];
+    salesSocket.on('message', (data) => salesMessages.push(JSON.parse(data.toString()) as JsonRecord));
+    try {
+      await Promise.all([
+        waitForMessage(managementSocket, (message) => message.type === 'sync:hello' && message.authenticated === true),
+        waitForMessage(salesSocket, (message) => message.type === 'sync:hello' && message.authenticated === true)
+      ]);
+      const notice = waitForMessage(managementSocket, (message) => message.type === 'executive:changed');
+      expect((await request('/api/sync/keys/stok_gudang', 'PUT', developerToken, { value: [] })).status).toBe(200);
+      expect(await notice).toEqual({ type: 'executive:changed' });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(salesMessages.some((message) => message.type === 'executive:changed')).toBe(false);
+    } finally {
+      managementSocket.close();
+      salesSocket.close();
+    }
+  });
+
   it('menerima pengajuan Sales dan Gudang tanpa memberi hak menimpa atau menyetujui PO', async () => {
     const supplier = { id: 'SUP-PO-TEST', namaPemasok: 'Pemasok Tes', statusAuditMutu: 'Terkualifikasi' };
     expect((await request('/api/sync/keys/pemasok', 'PUT', developerToken, { value: [supplier] })).status).toBe(200);
@@ -259,6 +307,7 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
       hargaSatuan: 500,
       totalNilai: 1500,
       namaProduk: 'Produk Tes',
+      kodeSKU: 'SKU-PO-TEST',
       catatanPJT: 'Kebutuhan dari forecasting'
     };
     expect((await request('/api/purchase-orders', 'POST', employeeToken, input)).status).toBe(403);
@@ -316,6 +365,58 @@ describe('isolasi HRIS melalui HTTP dan WebSocket', () => {
     for (const item of parallelInputs) {
       expect(state.body.entries.purchase_order.value).toEqual(expect.arrayContaining([expect.objectContaining({ id: item.id })]));
     }
+  });
+
+  it('memvalidasi penerimaan parsial dan mencegah penulisan bersamaan melebihi PO', async () => {
+    const input = {
+      id: 'PO-eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', sumber: 'gudang', pemasokId: 'SUP-PO-TEST',
+      tanggalPO: '2026-12-05', estimasiTiba: '2026-12-20', jumlahUnit: 3, hargaSatuan: 500,
+      totalNilai: 1500, namaProduk: 'Produk Tes', kodeSKU: 'SKU-HTTP', catatanPJT: 'Uji penerimaan'
+    };
+    const created = await request<{ po: { nomorPO: string; namaPemasok: string } }>('/api/purchase-orders', 'POST', gudangToken, input);
+    expect(created.status).toBe(201);
+    expect((await request(`/api/purchase-orders/${input.id}/status`, 'POST', pjtToken, {
+      expectedStatus: 'Diajukan', status: 'Disetujui Purchasing'
+    })).status).toBe(200);
+    const receipt = (id: string, qty: number, ditolak = 0) => ({
+      id, nomorTerima: `GRN-${id}`, tanggalTerima: '2026-12-05', purchaseOrderId: input.id,
+      nomorPurchaseOrder: created.body.po.nomorPO, namaPemasok: created.body.po.namaPemasok,
+      statusMatching: 'Cocok', hasilQCMasuk: 'Karantina (Hold)', hasilUjiFungsi: 'Belum Diuji',
+      nomorLaporanQC: '', butuhUjiFungsi: true, sudahDipostingKeStok: false,
+      baris: [{ kodeSKU: input.kodeSKU, qtyDipesan: 3, qtyDiterima: qty, qtyDitolak: ditolak,
+        alasanPenolakan: ditolak ? 'Rusak' : '' }]
+    });
+    const first = receipt('HTTP-1', 1, 1);
+    expect((await request('/api/sync/keys/gudang_penerimaan', 'PUT', gudangToken, { value: [first] })).status).toBe(200);
+    const state = await request<SyncState>(
+      `/api/sync/state?known=${encodeURIComponent(JSON.stringify(['gudang_penerimaan']))}`, 'GET', gudangToken
+    );
+    const version = state.body.versions.gudang_penerimaan;
+    const second = receipt('HTTP-2', 2);
+    const third = receipt('HTTP-3', 2);
+    const writes = await Promise.all([second, third].map((item) =>
+      fetch(`${baseUrl}/api/sync/keys/gudang_penerimaan`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${gudangToken}`, 'Content-Type': 'application/json', 'If-Match': `"${version}"` },
+        body: JSON.stringify({ value: [first, item] })
+      })
+    ));
+    expect(writes.map((item) => item.status).sort()).toEqual([200, 409]);
+    const winner = writes[0].status === 200 ? second : third;
+    const staleBatch = await request<JsonRecord>('/api/sync/batch', 'POST', gudangToken, {
+      updates: { gudang_penerimaan: [first, third] },
+      expectedVersions: { gudang_penerimaan: version }
+    });
+    expect(staleBatch.status).toBe(409);
+    expect(staleBatch.body.error).toBe('SYNC_VERSION_CONFLICT');
+    expect((await request('/api/sync/batch', 'POST', gudangToken, {
+      updates: { gudang_penerimaan: [first, winner, receipt('HTTP-4', 1)] }
+    })).status).toBe(400);
+    expect((await request('/api/sync/keys/gudang_penerimaan', 'PUT', gudangToken, {
+      value: [{ ...first, hasilQCMasuk: 'Lolos (Released)' }, winner]
+    })).status).toBe(400);
+    expect((await request('/api/sync/keys/gudang_penerimaan', 'DELETE', developerToken)).status).toBe(403);
+    expect((await request('/api/sync/purge-dummy', 'POST', developerToken, { deletes: ['gudang_penerimaan'] })).status).toBe(403);
   });
 
   it('memverifikasi identitas antrean sebelum membaca atau mengirim data dan media', async () => {

@@ -453,3 +453,7 @@ export function bolehAksesModul(
   if (isModulDiarsipkan(resource)) return false;
   return punyaIzin(sesi, resource, 'view');
 }
+
+export function bolehAksesExecutive(sesi: Pick<SesiLogin, 'peran' | 'permissions' | 'isHiddenDeveloper'>): boolean {
+  return Boolean(sesi.isHiddenDeveloper || (sesi.peran === 'management' && punyaIzin(sesi, 'overview', 'view')));
+}

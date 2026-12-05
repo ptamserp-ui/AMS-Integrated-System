@@ -304,7 +304,8 @@ const KUNCI_TAHAN_RESET_SYNC = '__ams_sync_reset_hold_v1';
 const KUNCI_MANIFEST_DATA = 'sistem_data_manifest';
 const LEGACY_RBAC_SYNC_KEYS = new Set(['rb_akun', 'rb_role']);
 const KUNCI_WEBSITE_OTORITATIF_SERVER = new Set(['website_draft', 'website_published', 'sales_website_rfq', 'purchase_order']);
-const dipertahankanSaatPurge = (key: string) => isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok';
+const dipertahankanSaatPurge = (key: string) =>
+  isFinanceSyncKey(key) || key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
 
 function isLegacyRbacSyncKey(key: string): boolean {
   return LEGACY_RBAC_SYNC_KEYS.has(key);
@@ -324,6 +325,7 @@ export class AMSDatabaseManager {
   private remoteListeners: Set<(keys: string[], reason: string) => void> = new Set();
   private rbacListeners: Set<() => void> = new Set();
   private rbacActivityListeners: Set<() => void> = new Set();
+  private executiveListeners: Set<() => void> = new Set();
   private isOnlinePocketBase: boolean = false;
   private pbRealtimeTerpasang: boolean = false;
   private kanalSiaran: BroadcastChannel | null = null;
@@ -1090,6 +1092,13 @@ export class AMSDatabaseManager {
     this.rbacActivityListeners.add(callback);
     return () => {
       this.rbacActivityListeners.delete(callback);
+    };
+  }
+
+  public subscribeExecutiveUpdate(callback: () => void): () => void {
+    this.executiveListeners.add(callback);
+    return () => {
+      this.executiveListeners.delete(callback);
     };
   }
 
@@ -1993,6 +2002,17 @@ export class AMSDatabaseManager {
             deletedVersions?: Record<string, number>;
           };
           if (!msg || typeof msg.type !== 'string') return;
+
+          if (msg.type === 'executive:changed') {
+            this.executiveListeners.forEach((callback) => {
+              try {
+                callback();
+              } catch (error) {
+                console.error('Error in executive listener callback', error);
+              }
+            });
+            return;
+          }
 
           if (msg.type === 'sync:hello') {
             if (typeof msg.revision === 'number' && msg.revision > this.serverRevision) {
@@ -3981,11 +4001,11 @@ export class AMSDatabaseManager {
   public getTerimaBarang(): TerimaBarang[] {
     return this.getCollection<TerimaBarang>('gudang_penerimaan', INITIAL_TERIMA_BARANG);
   }
-  public saveTerimaBarang(items: TerimaBarang[]) {
-    this.setCollection('gudang_penerimaan', items);
+  public saveTerimaBarang(items: TerimaBarang[], throwOnFailure = false) {
+    this.setCollection('gudang_penerimaan', items, throwOnFailure);
   }
   public addTerimaBarang(item: TerimaBarang) {
-    this.saveTerimaBarang([item, ...this.getTerimaBarang()]);
+    this.saveTerimaBarang([item, ...this.getTerimaBarang()], true);
     this.auditGudang('Penerimaan Inbound', `Pencatatan dokumen penerimaan ${item.nomorTerima} dari ${item.namaPemasok}`, item.nomorTerima, undefined, 'Operator Gudang');
   }
   public ubahTerimaBarang(id: string, patch: Partial<TerimaBarang>, aktivitas = 'Perubahan dokumen penerimaan') {
@@ -4004,8 +4024,21 @@ export class AMSDatabaseManager {
 
   /** Posting inbound: baris penerimaan menjadi kartu stok + mata rantai pergerakan, sekali saja. */
   public releasePenerimaanKeStok(id: string, petugas = { pengguna: 'Kepala Gudang', peran: 'Operator Gudang' }, dari = new Date()) {
+    if (typeof window !== 'undefined' &&
+        (!this.identitasSyncSiap() || !this.isOnlineBrowser || this.pendingSyncKeys.has('gudang_penerimaan'))) {
+      return {
+        boleh: false,
+        keterangan: 'Perangkat harus online dan penerimaan tersinkron sebelum posting stok.',
+        barisDiposting: 0,
+        binMeluap: [] as string[]
+      };
+    }
     const dokumen = this.getTerimaBarang().find((t) => t.id === id);
     if (!dokumen) return { boleh: false, keterangan: 'Dokumen penerimaan tidak ditemukan', barisDiposting: 0, binMeluap: [] as string[] };
+    if (dokumen.statusMatching !== 'Cocok')
+      return { boleh: false, keterangan: 'Pencocokan PO belum selesai; rekonsiliasi sebelum posting.', barisDiposting: 0, binMeluap: [] as string[] };
+    if (dokumen.butuhUjiFungsi && dokumen.hasilQCMasuk === 'Lolos (Released)' && dokumen.hasilUjiFungsi !== 'Lolos Parameter Klinis')
+      return { boleh: false, keterangan: 'Uji fungsi harus lulus sebelum barang berstatus released diposting.', barisDiposting: 0, binMeluap: [] as string[] };
     // Posting hanya sekali: penanda pada dokumen dan jejak pergerakan yang sudah memakai nomor terima.
     const sudahTercatat = this.getJejakPergerakan().some((m) => m.dokumenRujukan === dokumen.nomorTerima && ['Penerimaan', 'Karantina'].includes(m.tipe));
     if (dokumen.sudahDipostingKeStok || sudahTercatat)

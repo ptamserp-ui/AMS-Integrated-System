@@ -55,6 +55,8 @@ import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
 import { createCustomerRouter } from './server/customerRoutes';
 import { createCommerceCatalogRouter, PostgresCatalogProjection } from './server/commerceCatalog';
+import { buildExecutiveSummary, validExecutivePeriod } from './server/executiveOverview';
+import { validasiPenerimaanPO } from './server/penerimaanPO';
 import { createCustomerErpRouter, type B2BCustomerReference } from './server/customerErpRoutes';
 import { ServerCustomerStore } from './server/customerStore';
 import type { CustomerPortalStatus } from './src/types/customerPortal';
@@ -122,6 +124,11 @@ const mediaStore = new ServerMediaStore(DATA_DIR);
 const dbDriverManager = new ServerDbDriverManager(DATA_DIR, __dirname);
 const websiteTranslationService = new WebsiteTranslationService(DATA_DIR);
 const { attachAuth, requireAuth, requirePermission } = createRbacMiddleware(rbacStore);
+
+function canViewExecutive(auth: AuthContext): boolean {
+  return Boolean(auth.user.isHiddenDeveloper ||
+    (auth.role.id === 'management' && auth.role.permissions.overview?.includes('view')));
+}
 
 function rejectStaleSyncIdentity(req: express.Request, res: express.Response): boolean {
   const expected = req.get(HEADER_IDENTITAS_SYNC);
@@ -502,7 +509,8 @@ async function startServer() {
       client.isAlive = false;
       try {
         client.ws.ping();
-      } catch {
+      } catch (error) {
+        console.error('[executive] Gagal mengirim notifikasi perubahan.', error);
         syncClients.delete(client);
       }
     }
@@ -531,12 +539,26 @@ async function startServer() {
     }
   };
 
+  const notifyExecutiveChange = () => {
+    for (const client of syncClients) {
+      if (client.ws.readyState !== WebSocket.OPEN) continue;
+      const auth = client.token ? rbacStore.resolveToken(client.token) : null;
+      if (!auth || !canViewExecutive(auth)) continue;
+      try {
+        client.ws.send(JSON.stringify({ type: 'executive:changed' }));
+      } catch {
+        syncClients.delete(client);
+      }
+    }
+  };
+
   const broadcastSyncUpdate = (
     key: string,
     entry: { value: unknown; version: number; updatedAt: string; updatedBy: string },
     revision: number,
     sourceClientId?: string
   ) => {
+    notifyExecutiveChange();
     for (const client of syncClients) {
       if (client.ws.readyState !== WebSocket.OPEN) continue;
       if (PUBLIC_SYNC_KEYS.has(key)) {
@@ -584,6 +606,7 @@ async function startServer() {
   };
 
   const broadcastSyncDelete = (key: string, revision: number, version: number, sourceClientId?: string) => {
+    notifyExecutiveChange();
     for (const client of syncClients) {
       if (client.ws.readyState !== WebSocket.OPEN) continue;
       if (!PUBLIC_SYNC_KEYS.has(key)) {
@@ -618,6 +641,7 @@ async function startServer() {
     revision: number,
     sourceClientId?: string
   ) => {
+    notifyExecutiveChange();
     const publicUpdated: Record<string, { value: unknown; version: number; updatedAt: string; updatedBy: string }> = {};
     for (const [k, v] of Object.entries(updated)) {
       if (PUBLIC_SYNC_KEYS.has(k)) publicUpdated[k] = v;
@@ -1526,6 +1550,19 @@ async function startServer() {
     res.json({ ok: true, id: entry.id, timestamp: entry.timestamp });
   });
 
+  app.get('/api/executive/overview', requireAuth, (req, res) => {
+    const auth = req.auth!;
+    if (!canViewExecutive(auth)) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Ringkasan ini hanya untuk Manajemen dan Developer.' });
+    }
+    const { from, to } = req.query;
+    if (!validExecutivePeriod(from, to) || typeof to !== 'string') {
+      return res.status(400).json({ error: 'INVALID_PERIOD', pesan: 'Pilih tanggal awal dan akhir yang valid.' });
+    }
+    const summary = buildExecutiveSummary((key) => dataSyncStore.getEntry(key), from, to, dataSyncStore.getRevision());
+    return res.set('Cache-Control', 'no-store').json(summary);
+  });
+
   // ================= REAL-TIME SERVER DATA & SETTINGS SYNC =================
   app.get('/api/sync/public-settings', (_req, res) => {
     const publicState = dataSyncStore.getPublicState();
@@ -1796,12 +1833,18 @@ async function startServer() {
     }
     const supplierError = key === 'pemasok' && validasiPenggantianPemasok(dataSyncStore.getEntry(key)?.value, valueToSave);
     if (supplierError) return res.status(403).json({ error: 'SUPPLIER_REPLACEMENT_DENIED', pesan: supplierError });
-
     try {
       dataSyncStore.assertExpectedVersions([key], { [key]: expectedVersion });
     } catch (error) {
       if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
       throw error;
+    }
+    if (key === 'gudang_penerimaan') {
+      const error = validasiPenerimaanPO(
+        dataSyncStore.getEntry(key)?.value, valueToSave, dataSyncStore.getEntry('purchase_order')?.value,
+        req.auth!.role.id, Boolean(req.auth!.user.isHiddenDeveloper)
+      );
+      if (error) return res.status(400).json({ error: 'INVALID_INBOUND', pesan: error });
     }
 
     if (key === 'website_media_v1') {
@@ -2053,6 +2096,13 @@ async function startServer() {
       if (error instanceof SyncVersionConflictError) return sendSyncVersionConflict(res, error);
       throw error;
     }
+    if (Object.hasOwn(sanitizedUpdates, 'gudang_penerimaan')) {
+      const error = validasiPenerimaanPO(
+        dataSyncStore.getEntry('gudang_penerimaan')?.value, sanitizedUpdates.gudang_penerimaan,
+        dataSyncStore.getEntry('purchase_order')?.value, req.auth!.role.id, Boolean(req.auth!.user.isHiddenDeveloper)
+      );
+      if (error) return res.status(400).json({ error: 'INVALID_INBOUND', pesan: error });
+    }
 
     if (sanitizedUpdates.website_media_v1) {
       try {
@@ -2197,8 +2247,8 @@ async function startServer() {
       if (key === KUNCI_RFQ_WEBSITE) {
         return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Antrean RFQ website tidak dapat diubah melalui pemulihan data contoh.' });
       }
-      if (key === 'purchase_order' || key === 'pemasok') {
-        return res.status(403).json({ error: 'FORBIDDEN', pesan: 'PO dan pemasok tidak dapat diubah melalui purge atau pemulihan data contoh.' });
+      if (key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan') {
+        return res.status(403).json({ error: 'FORBIDDEN', pesan: 'PO, pemasok dan penerimaan tidak dapat diubah melalui purge atau pemulihan data contoh.' });
       }
     }
 
@@ -2333,6 +2383,7 @@ async function startServer() {
       typeof body.clientId === 'string'
         ? body.clientId
         : undefined;
+    notifyExecutiveChange();
     broadcastMessage({ type: 'sync:reset', revision, sourceClientId: sourceClientId || null }, true);
     rbacStore.recordAudit({
       actorUsername: req.auth!.user.username,

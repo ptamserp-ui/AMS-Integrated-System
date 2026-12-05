@@ -167,6 +167,36 @@ describe('perlindungan antrean offline saat akses berubah', () => {
     vi.restoreAllMocks();
   });
 
+  it('menahan posting stok saat offline atau penerimaan masih menunggu sinkronisasi', () => {
+    offline();
+    manager.saveTerimaBarang([]);
+    expect(manager.getConnectionStatus().pendingKeys).toContain('gudang_penerimaan');
+    expect(manager.releasePenerimaanKeStok('TRM-DRAF')).toMatchObject({
+      boleh: false,
+      keterangan: expect.stringContaining('tersinkron'),
+      barisDiposting: 0
+    });
+    putStatus = 403;
+    online();
+    expect(manager.releasePenerimaanKeStok('TRM-DRAF')).toMatchObject({
+      boleh: false,
+      keterangan: expect.stringContaining('tersinkron'),
+      barisDiposting: 0
+    });
+  });
+
+  it('membuka kembali pemeriksaan dokumen setelah antrean penerimaan dikonfirmasi server', async () => {
+    offline();
+    manager.saveTerimaBarang([]);
+    online();
+    await manager.syncFromServer(false);
+    expect(manager.getConnectionStatus().pendingKeys).not.toContain('gudang_penerimaan');
+    expect(manager.releasePenerimaanKeStok('TRM-TIDAK-ADA')).toMatchObject({
+      boleh: false,
+      keterangan: 'Dokumen penerimaan tidak ditemukan'
+    });
+  });
+
   it('menerapkan respons PO setelah pesan realtime dari tab sendiri tanpa menimpa versi tab lain yang lebih baru', async () => {
     manager.connectRealtimeSync(session.token);
     const socket = FakeSocket.instances.at(-1)!;
@@ -178,6 +208,7 @@ describe('perlindungan antrean offline saat akses berubah', () => {
       estimasiTiba: '2026-12-06',
       totalNilai: 100,
       namaProduk: 'Produk uji',
+      kodeSKU: 'SKU-UJI',
       jumlahUnit: 1,
       hargaSatuan: 100,
       catatanPJT: 'Produk uji'

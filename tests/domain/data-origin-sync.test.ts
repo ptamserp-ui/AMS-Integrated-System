@@ -6,7 +6,8 @@ import {
   INITIAL_IZIN_EDAR,
   INITIAL_JEJAK_PERGERAKAN,
   INITIAL_LOKASI_BIN,
-  INITIAL_STOK_GUDANG
+  INITIAL_STOK_GUDANG,
+  INITIAL_TERIMA_BARANG
 } from '../../src/data/initialData';
 import {
   INITIAL_COA,
@@ -328,6 +329,39 @@ describe('db.releasePenerimaanKeStok() — valuasi penerimaan berbasis biaya akt
         configurable: true,
         writable: true
       });
+    }
+  });
+
+  it('menolak posting langsung jika pencocokan PO belum selesai atau uji fungsi belum lulus', () => {
+    const dokumen: TerimaBarang = {
+      ...INITIAL_TERIMA_BARANG[0],
+      id: 'TRM-GUARD-UJI',
+      nomorTerima: 'GRN-GUARD-UJI',
+      statusMatching: 'Selisih Jumlah',
+      hasilQCMasuk: 'Lolos (Released)',
+      butuhUjiFungsi: true,
+      hasilUjiFungsi: 'Belum Diuji',
+      sudahDipostingKeStok: false
+    };
+    db.saveStokGudang([]);
+    db.saveJejakPergerakan([]);
+    db.saveTerimaBarang([dokumen]);
+    expect(db.releasePenerimaanKeStok(dokumen.id)).toMatchObject({ boleh: false, barisDiposting: 0 });
+
+    db.saveTerimaBarang([{ ...dokumen, statusMatching: 'Cocok' }]);
+    expect(db.releasePenerimaanKeStok(dokumen.id)).toMatchObject({ boleh: false, barisDiposting: 0 });
+    expect(db.getStokGudang()).toEqual([]);
+    expect(db.getJejakPergerakan()).toEqual([]);
+  });
+
+  it('melaporkan kegagalan penyimpanan lokal saat mencatat penerimaan', () => {
+    const gagalSimpan = vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('Penyimpanan penuh');
+    });
+    try {
+      expect(() => db.addTerimaBarang(INITIAL_TERIMA_BARANG[0])).toThrow('Penyimpanan penuh');
+    } finally {
+      gagalSimpan.mockRestore();
     }
   });
 
@@ -835,21 +869,24 @@ describe('ServerDataSyncStore & otorisasi kunci sinkronisasi server', () => {
     }
   });
 
-  it('mempertahankan PO dan pemasok saat reset dan tidak menimpa PO server dari cloud', () => {
+  it('mempertahankan PO, pemasok dan penerimaan saat reset dan hydrate cloud', () => {
     const dir = createTempDir();
     const store = new ServerDataSyncStore(dir);
     const po = [{ id: 'PO-TERCATAT', status: 'Diajukan' }];
     const pemasok = [{ id: 'SUP-TERCATAT' }];
-    store.setBatch({ purchase_order: po, pemasok }, [], 'purchasing');
-    const versions = store.getVersions(['purchase_order', 'pemasok']);
+    const penerimaan = [{ id: 'TRM-TERCATAT' }];
+    store.setBatch({ purchase_order: po, pemasok, gudang_penerimaan: penerimaan }, [], 'purchasing');
+    const versions = store.getVersions(['purchase_order', 'pemasok', 'gudang_penerimaan']);
     expect(store.hydrateFromCloud({
-      purchase_order: { value: [{ id: 'PO-LAMA', status: 'Tiba di Gudang' }], version: 999, updatedAt: '2099-01-01T00:00:00.000Z' }
-    }).appliedKeys).not.toContain('purchase_order');
+      purchase_order: { value: [{ id: 'PO-LAMA', status: 'Tiba di Gudang' }], version: 999, updatedAt: '2099-01-01T00:00:00.000Z' },
+      gudang_penerimaan: { value: [], version: 999, updatedAt: '2099-01-01T00:00:00.000Z' }
+    }).appliedKeys).toEqual([]);
     store.resetAll(store.getRevision());
     const reloaded = new ServerDataSyncStore(dir);
     expect(reloaded.getEntry('purchase_order')?.value).toEqual(po);
     expect(reloaded.getEntry('pemasok')?.value).toEqual(pemasok);
-    expect(reloaded.getVersions(['purchase_order', 'pemasok'])).toEqual(versions);
+    expect(reloaded.getEntry('gudang_penerimaan')?.value).toEqual(penerimaan);
+    expect(reloaded.getVersions(['purchase_order', 'pemasok', 'gudang_penerimaan'])).toEqual(versions);
   });
 
   it('mapSyncKeyToResource, canWriteSyncKey, dan canDeleteSyncKey menegakkan batas RBAC dengan tepat', () => {
