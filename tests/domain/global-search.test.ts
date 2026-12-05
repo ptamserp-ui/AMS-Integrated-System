@@ -54,6 +54,7 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
     });
     expect(allowed.results).toHaveLength(1);
     expect(allowed.results[0]?.moduleId).toBe('product-catalog');
+    expect(allowed.results[0]?.moduleLabel).toBe('Product Catalog');
 
     const denied = executeRoleScopedSearch({
       query: 'SKU-TEST-1', collections,
@@ -62,6 +63,16 @@ describe('Pencarian teks global berbasis akses role (RBAC)', () => {
     });
     expect(denied.results).toHaveLength(0);
     expect(denied.hasRestrictedMatches).toBe(true);
+  });
+
+  it('menampilkan nama After-Sales Service pada hasil tiket teknisi', () => {
+    const hasil = executeRoleScopedSearch({
+      query: 'TIKET-TEST-1',
+      collections: { layanan_teknis: [{ id: 'TIKET-TEST-1' }] },
+      aksesAktif: { aksesPenuh: true, modulDiizinkan: ['teknisi-service'] }
+    });
+    expect(hasil.results).toHaveLength(1);
+    expect(hasil.results[0]?.moduleLabel).toBe('After-Sales Service');
   });
 
   it('mengecualikan transaksi Finance yang diarsipkan meski pengguna memiliki akses penuh', () => {

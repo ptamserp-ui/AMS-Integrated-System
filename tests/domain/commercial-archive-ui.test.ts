@@ -47,8 +47,19 @@ describe('integrasi Purchasing di Gudang', () => {
           onSelectModule: () => undefined
         })
       );
-      expect(render(['product-catalog'])).toContain('Product Catalog &amp; SKU');
-      expect(render([])).not.toContain('Product Catalog &amp; SKU');
+      expect(render(['product-catalog'])).toContain('Product Catalog');
+      expect(render(['product-catalog'])).not.toContain('Product Catalog &amp; SKU');
+      expect(render([])).not.toContain('Product Catalog');
+    });
+
+    it('menampilkan nama After-Sales Service pada kartu modul berizin', () => {
+      const html = renderToStaticMarkup(React.createElement(DivisionWorkspace, {
+        division: 'operations',
+        aksesAktif: { aksesPenuh: false, modulDiizinkan: ['teknisi-service'], sumber: 'role' },
+        onSelectModule: () => undefined
+      }));
+      expect(html).toContain('After-Sales Service');
+      expect(html).not.toContain('Technical &amp; After-Sales Service');
     });
 
     it('menampilkan layar katalog di Operations dalam mode baca-saja', () => {

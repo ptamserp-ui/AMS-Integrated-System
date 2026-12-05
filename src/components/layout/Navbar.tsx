@@ -90,9 +90,9 @@ export const ALL_TABS: TabDef[] = [
 
   { id: 'gudang-logistik', label: 'Logistics & Warehouse', short: 'Gudang', icon: Warehouse, group: 'operations', badge: 'CDAKB' },
   { id: 'purchasing-procurement', label: 'Purchasing & Procurement', short: 'Purchasing', icon: ShoppingCart, group: 'operations' },
-  { id: 'product-catalog', label: 'Product Catalog & SKU', short: 'Product Catalog', icon: Tags, group: 'operations' },
+  { id: 'product-catalog', label: 'Product Catalog', short: 'Product Catalog', icon: Tags, group: 'operations' },
   { id: 'qc-inspeksi', label: 'Quality Control (QC) / Inspeksi Teknis', short: 'QC', icon: CheckCircle2, group: 'operations', badge: 'RILIS' },
-  { id: 'teknisi-service', label: 'Technical & After-Sales Service', short: 'Teknisi', icon: Wrench, group: 'operations' },
+  { id: 'teknisi-service', label: 'After-Sales Service', short: 'Teknisi', icon: Wrench, group: 'operations' },
   { id: 'produksi-cpakb', label: 'Manufacturing', short: 'CPAKB', icon: Factory, group: 'operations', badge: 'BMR' },
 
   { id: 'hrd-pelatihan', label: 'HRD & General Affairs (GA)', short: 'HRD & GA', icon: Users, group: 'support' },

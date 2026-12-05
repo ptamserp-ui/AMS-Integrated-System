@@ -41,11 +41,11 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   { key: 'gudang_ereport', label: 'Ekspor e-Report Kemenkes', moduleId: 'gudang-logistik', moduleLabel: 'Logistics & Warehouse', gudangTab: 'pemerintah' },
 
   // Technical, Production & Purchasing
-  { key: 'layanan_teknis', label: 'Tiket Teknisi & Kalibrasi', moduleId: 'teknisi-service', moduleLabel: 'Technical & After-Sales Service' },
+  { key: 'layanan_teknis', label: 'Tiket Teknisi & Kalibrasi', moduleId: 'teknisi-service', moduleLabel: 'After-Sales Service' },
   { key: 'bets_produksi', label: 'Batch Manufacturing (BMR)', moduleId: 'produksi-cpakb', moduleLabel: 'Manufacturing (CPAKB)' },
   { key: 'pemasok', label: 'Pemasok Terkualifikasi', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement', purchasingTab: 'pemasok' },
   { key: 'purchase_order', label: 'Purchase Order (PO)', moduleId: 'purchasing-procurement', moduleLabel: 'Purchasing & Procurement', purchasingTab: 'po' },
-  { key: 'product_catalog', label: 'Produk & SKU', moduleId: 'product-catalog', moduleLabel: 'Product Catalog & SKU' },
+  { key: 'product_catalog', label: 'Produk & SKU', moduleId: 'product-catalog', moduleLabel: 'Product Catalog' },
 
   // Commercial & Sales
   { key: 'penjualan', label: 'Sales Order (Penjualan)', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'order' },
