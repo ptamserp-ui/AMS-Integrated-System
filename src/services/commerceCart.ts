@@ -1,3 +1,5 @@
+import type { MetodePembayaranEcommerce, PesananEcommerceWebsite } from '../types';
+
 export interface CommerceCartItem {
   productId: string;
   variantId: string;
@@ -104,4 +106,42 @@ export async function validasiKeranjangToko(items: CommerceCartItem[]): Promise<
     totalIdr: data.totalIdr,
     reserved: false
   };
+}
+
+export interface CheckoutTokoPayload {
+  requestId: string;
+  items: CommerceCartItem[];
+  metodePembayaran: MetodePembayaranEcommerce;
+  rekeningId?: string;
+  referensiPembayaran?: string;
+  pengiriman:
+    | { tipe: 'preset'; opsiId: string; catatan?: string }
+    | { tipe: 'manual'; namaOpsi: string; estimasi?: string; catatan?: string };
+  pembeli: {
+    nama: string;
+    instansi?: string;
+    telepon: string;
+    email: string;
+    alamat: string;
+    kota: string;
+    provinsi: string;
+    kodePos?: string;
+    catatan?: string;
+  };
+}
+
+export async function kirimCheckoutToko(payload: CheckoutTokoPayload): Promise<PesananEcommerceWebsite> {
+  const response = await fetch('/api/store/checkout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; order?: PesananEcommerceWebsite; pesan?: string } | null;
+  if (!response.ok || !data?.ok || !data.order) {
+    throw new Error(data?.pesan || 'Checkout gagal diproses. Silakan periksa isian Anda dan coba lagi.');
+  }
+  return data.order;
 }

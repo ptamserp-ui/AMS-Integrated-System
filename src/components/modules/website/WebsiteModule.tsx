@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType }
 import DeveloperNotes from '../../common/DeveloperNotes';
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
   Download,
   Eye,
@@ -21,19 +22,32 @@ import {
   Monitor,
   Palette,
   Pencil,
+  Plus,
+  QrCode,
   RefreshCw,
   Save,
   Search,
+  ShoppingBag,
   Smartphone,
   Tablet,
+  Trash2,
+  Truck,
   UploadCloud
 } from 'lucide-react';
-import { KonfigurasiSitus, ProdukWebsite, SeksiDaftar, UserRole } from '../../../types';
+import {
+  KonfigurasiSitus,
+  PengaturanEcommerceWebsite,
+  PesananEcommerceWebsite,
+  ProdukWebsite,
+  SeksiDaftar,
+  UserRole
+} from '../../../types';
 import { authFetch, punyaIzin, type SesiLogin } from '../../../utils/autentikasi';
 import { db } from '../../../services/pocketbase';
 import { produkKatalogUntukWebsite } from '../../../utils/productCatalog';
 import { selesaikanGambar } from '../../../utils/website';
-import { adalahKonfigurasiSitus } from '../../../utils/websitePrimitives';
+import { adalahKonfigurasiSitus, ecommerceEfektif, hargaProdukEcommerce } from '../../../utils/websitePrimitives';
+import { formatRupiah } from '../../../utils/payroll';
 import { HEADER_IDENTITAS_SYNC } from '../../../utils/identitasSinkronisasi';
 import { namaPengguna, peranPengguna } from '../../layout/Navbar';
 import {
@@ -49,6 +63,7 @@ import {
 } from './skema';
 import { EditorObjek, EditorPolos, EditorSeksiDaftar, EditorTeksPolos } from './editor/sectionsEditor';
 import { EditorTampilan, EditorTataLetak } from './editor/tampilanEditor';
+import EcommerceDashboard from './EcommerceDashboard';
 import { Badge, Panel, Stat, tombolPrimer, tombolSekunder, chipFilter, formatTanggal } from '../../ui';
 
 interface PropsWebsite {
@@ -57,6 +72,10 @@ interface PropsWebsite {
 }
 
 const GRUP_RAIL: { judul: string; kunci: KunciEditorSitus[] }[] = [
+  {
+    judul: 'E-Commerce & Penjualan',
+    kunci: ['ecommerce']
+  },
   {
     judul: 'Template & Tampilan',
     kunci: ['tampilan', 'tataLetak']
@@ -76,7 +95,12 @@ const GRUP_RAIL: { judul: string; kunci: KunciEditorSitus[] }[] = [
 ];
 
 const LABEL_RAIL: Record<string, string> = (() => {
-  const peta: Record<string, string> = { footerCatatan: 'Catatan Footer', tampilan: 'Template, Warna & Font', tataLetak: 'Susunan Seksi Beranda' };
+  const peta: Record<string, string> = {
+    ecommerce: 'Pembayaran & Pengiriman',
+    footerCatatan: 'Catatan Footer',
+    tampilan: 'Template, Warna & Font',
+    tataLetak: 'Susunan Seksi Beranda'
+  };
   BAGIAN_WEBSITE.forEach((b) => (peta[b.kunci] = b.label));
   OBJEK_WEBSITE.forEach((b) => (peta[b.kunci] = b.label));
   POLOS_WEBSITE.forEach((b) => (peta[b.kunci] = b.label));
@@ -84,7 +108,12 @@ const LABEL_RAIL: Record<string, string> = (() => {
 })();
 
 const IKON_RAIL: Record<string, ComponentType<{ className?: string }>> = (() => {
-  const peta: Record<string, ComponentType<{ className?: string }>> = { footerCatatan: Pencil, tampilan: Palette, tataLetak: LayoutGrid };
+  const peta: Record<string, ComponentType<{ className?: string }>> = {
+    ecommerce: ShoppingBag,
+    footerCatatan: Pencil,
+    tampilan: Palette,
+    tataLetak: LayoutGrid
+  };
   BAGIAN_WEBSITE.forEach((b) => (peta[b.kunci] = b.ikon));
   OBJEK_WEBSITE.forEach((b) => (peta[b.kunci] = b.ikon));
   POLOS_WEBSITE.forEach((b) => (peta[b.kunci] = b.ikon));
@@ -100,7 +129,7 @@ const PERANGKAT = {
   mobile: { label: 'Ponsel', lebar: 390, ikon: Smartphone }
 } as const;
 
-type Mode = 'sunting' | 'pratinjau' | 'jejak';
+type Mode = 'sunting' | 'pratinjau' | 'pesanan' | 'jejak';
 
 const tanpaMeta = (cfg: KonfigurasiSitus) => {
   const { lastModifiedAt: _m, lastModifiedBy: _b, lastPublishedAt: _p, isPublished: _i, ...isi } = cfg;
@@ -468,6 +497,29 @@ function EditorPemilihProduk({
                 const target = varian ?? produkPreview;
                 return (
                   <div key={`${produkPreview.id}:${id ?? 'produk'}`} className="space-y-2">
+                    {!target.hargaJualIdr && hargaProdukEcommerce(target) !== undefined && bolehUbah && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const parsed = hargaProdukEcommerce(target);
+                          if (!parsed) return;
+                          onGanti({
+                            ...seksi,
+                            item: seksi.item.map((item) => item.id !== produkPreview.id ? item : id
+                              ? {
+                                  ...item,
+                                  varianSku: item.varianSku?.map((row) => row.id === id
+                                    ? { ...row, hargaJualIdr: parsed, hargaJualTerverifikasi: true }
+                                    : row)
+                                }
+                              : { ...item, hargaJualIdr: parsed, hargaJualTerverifikasi: true })
+                          });
+                        }}
+                        className="w-full rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-2xs font-bold text-blue-800 hover:bg-blue-100 cursor-pointer"
+                      >
+                        Salin &amp; Verifikasi Harga Tayang ({formatRupiah(hargaProdukEcommerce(target)!)})
+                      </button>
+                    )}
                     <EditorHargaJual
                       label={varian ? (varian.kodeSKU || varian.tipeModel || varian.id) : (produkPreview.kodeSKU || produkPreview.nama)}
                       harga={target.hargaJualIdr}
@@ -511,6 +563,496 @@ function EditorPemilihProduk({
         </aside>
       </div>
     </div>
+  );
+}
+
+function EditorEcommerce({
+  nilai,
+  bolehUbah,
+  onGanti
+}: {
+  nilai: PengaturanEcommerceWebsite;
+  bolehUbah: boolean;
+  onGanti: (baru: PengaturanEcommerceWebsite) => void;
+}) {
+  const tambahRekening = () => {
+    onGanti({
+      ...nilai,
+      rekeningBank: [
+        ...nilai.rekeningBank,
+        {
+          id: `bank-${Date.now()}`,
+          isActive: true,
+          namaBank: 'Bank Baru',
+          nomorRekening: '',
+          atasNama: 'PT Anugrahmitra Selaras',
+          catatan: ''
+        }
+      ]
+    });
+  };
+
+  const tambahPengiriman = () => {
+    onGanti({
+      ...nilai,
+      opsiPengiriman: [
+        ...nilai.opsiPengiriman,
+        {
+          id: `ship-${Date.now()}`,
+          isActive: true,
+          nama: 'Kurir Baru',
+          estimasi: '2–4 Hari Kerja',
+          biayaIdr: 0,
+          keterangan: ''
+        }
+      ]
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <Panel
+        judul="Pengaturan Penjualan Langsung (E-Commerce)"
+        keterangan="Aktifkan pembelian langsung, keranjang belanja, metode pembayaran Transfer Bank / QRIS, dan opsi pengiriman pada situs publik."
+      >
+        <div className="space-y-3 text-xs">
+          <label className="flex items-center gap-2.5 font-semibold text-slate-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={nilai.aktif}
+              disabled={!bolehUbah}
+              onChange={(e) => onGanti({ ...nilai, aktif: e.target.checked })}
+              className="h-4 w-4 accent-slate-800"
+            />
+            Aktifkan sistem penjualan langsung (Keranjang &amp; Checkout di Website)
+          </label>
+          <label className="flex items-center gap-2.5 font-semibold text-slate-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={nilai.izinkanPengirimanManual}
+              disabled={!bolehUbah}
+              onChange={(e) => onGanti({ ...nilai, izinkanPengirimanManual: e.target.checked })}
+              className="h-4 w-4 accent-slate-800"
+            />
+            Izinkan pelanggan menginput opsi pengiriman manual saat checkout
+          </label>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Catatan Checkout</label>
+            <textarea
+              rows={2}
+              disabled={!bolehUbah}
+              value={nilai.catatanCheckout ?? ''}
+              onChange={(e) => onGanti({ ...nilai, catatanCheckout: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900"
+            />
+          </div>
+        </div>
+      </Panel>
+
+      <Panel
+        judul="Metode Pembayaran — Transfer Bank & QRIS"
+        keterangan="Atur rekening bank tujuan transfer serta merchant dan gambar kode QRIS yang ditampilkan saat checkout."
+      >
+        <div className="space-y-5 text-xs">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 font-bold text-slate-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={nilai.transferBankAktif}
+                  disabled={!bolehUbah}
+                  onChange={(e) => onGanti({ ...nilai, transferBankAktif: e.target.checked })}
+                  className="h-4 w-4 accent-slate-800"
+                />
+                <Building2 className="w-4 h-4 text-slate-700" />
+                Aktifkan Transfer Bank
+              </label>
+              {bolehUbah && (
+                <button
+                  type="button"
+                  onClick={tambahRekening}
+                  className={`inline-flex items-center gap-1.5 ${tombolSekunder}`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tambah Rekening
+                </button>
+              )}
+            </div>
+            <div className="space-y-2.5">
+              {nilai.rekeningBank.map((rek) => (
+                <div key={rek.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={rek.isActive}
+                        disabled={!bolehUbah}
+                        onChange={(e) =>
+                          onGanti({
+                            ...nilai,
+                            rekeningBank: nilai.rekeningBank.map((r) =>
+                              r.id === rek.id ? { ...r, isActive: e.target.checked } : r
+                            )
+                          })
+                        }
+                        className="accent-slate-800"
+                      />
+                      Aktif di checkout
+                    </label>
+                    {bolehUbah && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onGanti({
+                            ...nilai,
+                            rekeningBank: nilai.rekeningBank.filter((r) => r.id !== rek.id)
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-2">
+                    <input
+                      placeholder="Nama Bank (cth: BCA)"
+                      disabled={!bolehUbah}
+                      value={rek.namaBank}
+                      onChange={(e) =>
+                        onGanti({
+                          ...nilai,
+                          rekeningBank: nilai.rekeningBank.map((r) =>
+                            r.id === rek.id ? { ...r, namaBank: e.target.value } : r
+                          )
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                    <input
+                      placeholder="Nomor Rekening"
+                      disabled={!bolehUbah}
+                      value={rek.nomorRekening}
+                      onChange={(e) =>
+                        onGanti({
+                          ...nilai,
+                          rekeningBank: nilai.rekeningBank.map((r) =>
+                            r.id === rek.id ? { ...r, nomorRekening: e.target.value } : r
+                          )
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+                    />
+                    <input
+                      placeholder="Atas Nama"
+                      disabled={!bolehUbah}
+                      value={rek.atasNama}
+                      onChange={(e) =>
+                        onGanti({
+                          ...nilai,
+                          rekeningBank: nilai.rekeningBank.map((r) =>
+                            r.id === rek.id ? { ...r, atasNama: e.target.value } : r
+                          )
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+                  <input
+                    placeholder="Catatan transfer (opsional)"
+                    disabled={!bolehUbah}
+                    value={rek.catatan ?? ''}
+                    onChange={(e) =>
+                      onGanti({
+                        ...nilai,
+                        rekeningBank: nilai.rekeningBank.map((r) =>
+                          r.id === rek.id ? { ...r, catatan: e.target.value } : r
+                        )
+                      })
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-slate-200 pt-4 space-y-3">
+            <label className="inline-flex items-center gap-2 font-bold text-slate-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={nilai.qrisAktif}
+                disabled={!bolehUbah}
+                onChange={(e) => onGanti({ ...nilai, qrisAktif: e.target.checked })}
+                className="h-4 w-4 accent-slate-800"
+              />
+              <QrCode className="w-4 h-4 text-slate-700" />
+              Aktifkan Pembayaran QRIS
+            </label>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Nama Merchant QRIS</label>
+                <input
+                  disabled={!bolehUbah}
+                  value={nilai.qrisMerchantNama}
+                  onChange={(e) => onGanti({ ...nilai, qrisMerchantNama: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">URL / ID Media Gambar QRIS</label>
+                <input
+                  disabled={!bolehUbah}
+                  value={nilai.qrisImageUrl ?? ''}
+                  placeholder="https://... atau /site/qris.png"
+                  onChange={(e) => onGanti({ ...nilai, qrisImageUrl: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Catatan Pembayaran QRIS</label>
+              <input
+                disabled={!bolehUbah}
+                value={nilai.qrisCatatan ?? ''}
+                onChange={(e) => onGanti({ ...nilai, qrisCatatan: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5"
+              />
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel
+        judul="Opsi Pengiriman Preset"
+        keterangan="Pelanggan dapat memilih opsi pengiriman di bawah ini atau menginput opsi pengiriman manual."
+        aksi={
+          bolehUbah ? (
+            <button
+              type="button"
+              onClick={tambahPengiriman}
+              className={`inline-flex items-center gap-1.5 ${tombolSekunder}`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tambah Opsi Pengiriman
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-2.5 text-xs">
+          {nilai.opsiPengiriman.map((opsi) => (
+            <div key={opsi.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={opsi.isActive}
+                    disabled={!bolehUbah}
+                    onChange={(e) =>
+                      onGanti({
+                        ...nilai,
+                        opsiPengiriman: nilai.opsiPengiriman.map((o) =>
+                          o.id === opsi.id ? { ...o, isActive: e.target.checked } : o
+                        )
+                      })
+                    }
+                    className="accent-slate-800"
+                  />
+                  <Truck className="w-3.5 h-3.5 text-slate-600" />
+                  Aktif di checkout
+                </label>
+                {bolehUbah && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onGanti({
+                        ...nilai,
+                        opsiPengiriman: nilai.opsiPengiriman.filter((o) => o.id !== opsi.id)
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-rose-700 hover:underline cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+              <div className="grid sm:grid-cols-3 gap-2">
+                <input
+                  placeholder="Nama layanan (cth: Kurir Reguler)"
+                  disabled={!bolehUbah}
+                  value={opsi.nama}
+                  onChange={(e) =>
+                    onGanti({
+                      ...nilai,
+                      opsiPengiriman: nilai.opsiPengiriman.map((o) =>
+                        o.id === opsi.id ? { ...o, nama: e.target.value } : o
+                      )
+                    })
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+                <input
+                  placeholder="Estimasi (cth: 2–4 Hari Kerja)"
+                  disabled={!bolehUbah}
+                  value={opsi.estimasi}
+                  onChange={(e) =>
+                    onGanti({
+                      ...nilai,
+                      opsiPengiriman: nilai.opsiPengiriman.map((o) =>
+                        o.id === opsi.id ? { ...o, estimasi: e.target.value } : o
+                      )
+                    })
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  placeholder="Biaya Ongkir (Rp)"
+                  disabled={!bolehUbah}
+                  value={opsi.biayaIdr}
+                  onChange={(e) => {
+                    const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                    onGanti({
+                      ...nilai,
+                      opsiPengiriman: nilai.opsiPengiriman.map((o) =>
+                        o.id === opsi.id ? { ...o, biayaIdr: val } : o
+                      )
+                    });
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 tabular-nums"
+                />
+              </div>
+              <input
+                placeholder="Keterangan layanan (opsional)"
+                disabled={!bolehUbah}
+                value={opsi.keterangan ?? ''}
+                onChange={(e) =>
+                  onGanti({
+                    ...nilai,
+                    opsiPengiriman: nilai.opsiPengiriman.map((o) =>
+                      o.id === opsi.id ? { ...o, keterangan: e.target.value } : o
+                    )
+                  })
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+              />
+            </div>
+          ))}
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function PanelPesananEcommerce({ bolehUbah }: { bolehUbah: boolean }) {
+  const [orders, setOrders] = useState<PesananEcommerceWebsite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const muatPesanan = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await authFetch('/api/store/orders', { cache: 'no-store' });
+      const body = (await res.json().catch(() => null)) as { orders?: PesananEcommerceWebsite[]; pesan?: string } | null;
+      if (!res.ok) throw new Error(body?.pesan || 'Gagal memuat daftar pesanan.');
+      setOrders(Array.isArray(body?.orders) ? body.orders : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memuat pesanan toko.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void muatPesanan();
+  }, [muatPesanan]);
+
+  const ubahStatus = async (orderId: string, status: PesananEcommerceWebsite['status']) => {
+    try {
+      const res = await authFetch(`/api/store/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; order?: PesananEcommerceWebsite; pesan?: string } | null;
+      if (!res.ok || !body?.ok || !body.order) {
+        throw new Error(body?.pesan || 'Status pesanan gagal diperbarui.');
+      }
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? body.order! : o)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memperbarui status.');
+    }
+  };
+
+  return (
+    <Panel
+      judul="Pesanan Penjualan Langsung (Website E-Commerce)"
+      keterangan="Pesanan yang masuk melalui keranjang & checkout situs publik (/web)."
+      aksi={
+        <button type="button" onClick={() => void muatPesanan()} className={tombolSekunder}>
+          <RefreshCw className="w-3.5 h-3.5 inline mr-1" />
+          Segarkan
+        </button>
+      }
+    >
+      {error && <p className="text-xs text-rose-700 mb-3">{error}</p>}
+      {loading ? (
+        <p className="text-xs text-slate-500">Memuat daftar pesanan…</p>
+      ) : orders.length === 0 ? (
+        <p className="text-xs text-slate-500">Belum ada pesanan penjualan langsung yang masuk dari website.</p>
+      ) : (
+        <div className="space-y-3">
+          {orders.map((ord) => (
+            <div key={ord.id} className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono font-bold text-slate-900">{ord.nomorPesanan}</span>
+                  <span className="ml-2 text-2xs text-slate-500">{new Date(ord.createdAt).toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge tone={ord.status === 'Selesai' ? 'emerald' : ord.status === 'Dibatalkan' ? 'rose' : 'blue'}>
+                    {ord.status}
+                  </Badge>
+                  {bolehUbah && (
+                    <select
+                      value={ord.status}
+                      onChange={(e) => void ubahStatus(ord.id, e.target.value as PesananEcommerceWebsite['status'])}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-2xs font-semibold"
+                    >
+                      {(['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan'] as const).map((st) => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2 text-2xs text-slate-600">
+                <div>
+                  <strong>Pembeli:</strong> {ord.pembeli.nama} {ord.pembeli.instansi ? `(${ord.pembeli.instansi})` : ''} · {ord.pembeli.telepon}
+                  <div className="text-slate-500">{ord.pembeli.alamat}, {ord.pembeli.kota}, {ord.pembeli.provinsi}</div>
+                </div>
+                <div>
+                  <strong>Pembayaran:</strong> {ord.metodePembayaran === 'transfer_bank' ? 'Transfer Bank' : 'QRIS'}
+                  {ord.referensiPembayaran ? ` (Ref: ${ord.referensiPembayaran})` : ''}
+                  <div>
+                    <strong>Pengiriman:</strong> {ord.pengiriman.namaOpsi} {ord.pengiriman.tipe === 'manual' ? '(Manual)' : ''} ·{' '}
+                    <strong>Total: {formatRupiah(ord.totalIdr)}</strong>
+                  </div>
+                </div>
+              </div>
+              <div className="border-t border-slate-100 pt-2 text-2xs text-slate-700">
+                {ord.items.map((it) => `${it.nama} (${it.quantity} ${it.satuan} × ${formatRupiah(it.hargaIdr)})`).join(' · ')}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -827,6 +1369,15 @@ export default function WebsiteModule({ currentRole, sesi }: PropsWebsite) {
 
   /** Dipanggil sebagai fungsi (bukan komponen) agar state kartu item tidak hilang saat mengetik. */
   const renderEditor = () => {
+    if (kunci === 'ecommerce') {
+      return (
+        <EditorEcommerce
+          nilai={ecommerceEfektif(draf)}
+          bolehUbah={bolehUbah}
+          onGanti={(baru) => gantiSeksi('ecommerce', baru)}
+        />
+      );
+    }
     if (kunci === 'tampilan') {
       return <EditorTampilan cfg={draf} onGanti={(t) => { if (bolehUbah) setDraf({ ...draf, tampilan: t }); }} />;
     }
@@ -1109,6 +1660,7 @@ export default function WebsiteModule({ currentRole, sesi }: PropsWebsite) {
             {([
               { id: 'sunting', label: 'Editor', ikon: Pencil },
               { id: 'pratinjau', label: 'Live Preview', ikon: Eye },
+              { id: 'pesanan', label: 'Modul E-Commerce', ikon: ShoppingBag },
               { id: 'jejak', label: 'trails', ikon: History }
             ] as const).map((t) => (
               <button
@@ -1176,6 +1728,16 @@ export default function WebsiteModule({ currentRole, sesi }: PropsWebsite) {
                 Pratinjau memakai draf yang belum disimpan. Konten yang dilihat pengunjung adalah snapshot hasil Terbitkan.
               </p>
             </div>
+          )}
+
+          {mode === 'pesanan' && (
+            <EcommerceDashboard
+              bolehUbah={bolehUbah}
+              onBukaPengaturan={() => {
+                setKunci('ecommerce');
+                setMode('sunting');
+              }}
+            />
           )}
 
           {mode === 'jejak' && (

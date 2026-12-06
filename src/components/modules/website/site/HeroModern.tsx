@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { PropsSeksi } from './SiteSections';
 import { TombolSitus } from './SiteSections';
-import { selesaikanGambar } from '../../../../utils/websitePrimitives';
+import { selesaikanGambar, ecommerceEfektif } from '../../../../utils/websitePrimitives';
 import { translateWebsiteUi, useWebsiteLanguage } from './WebsiteLanguage';
 
 export function HeroModern({ cfg, ke }: PropsSeksi) {
@@ -29,9 +29,18 @@ export function HeroModern({ cfg, ke }: PropsSeksi) {
           <h1>{judul}</h1>
           {(banner?.subjudul ?? hero.subjudul) && <p className="modern-hero__description">{banner?.subjudul ?? hero.subjudul}</p>}
           <div className="modern-hero__actions">
-            {(banner?.teksCtaUtama || hero.teksCtaUtama) && (
-              <TombolSitus teks={banner?.teksCtaUtama || hero.teksCtaUtama} tautan={banner?.tautanCtaUtama ?? hero.tautanCtaUtama} cfg={cfg} ke={ke} />
-            )}
+            {(banner?.teksCtaUtama || hero.teksCtaUtama) && (() => {
+              const rawTeks = banner?.teksCtaUtama || hero.teksCtaUtama;
+              const isLegacyRfq = ecommerceEfektif(cfg).aktif && /^request for quotation$/i.test(rawTeks.trim());
+              return (
+                <TombolSitus
+                  teks={isLegacyRfq ? t('Belanja Sekarang') : rawTeks}
+                  tautan={isLegacyRfq ? { tipe: 'halaman', nilai: 'produk' } : (banner?.tautanCtaUtama ?? hero.tautanCtaUtama)}
+                  cfg={cfg}
+                  ke={ke}
+                />
+              );
+            })()}
             {(banner?.teksCtaCadangan || hero.teksCtaCadangan) && (
               <TombolSitus teks={banner?.teksCtaCadangan || hero.teksCtaCadangan} tautan={banner?.tautanCtaCadangan ?? hero.tautanCtaCadangan} cfg={cfg} ke={ke} varian="garis" />
             )}

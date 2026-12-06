@@ -9,13 +9,15 @@
  * index.html (HTTP 200) untuk path yang tidak ada.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, ClipboardList, Globe, LogIn, Mail, Menu, Phone, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Globe, LogIn, Mail, Menu, Phone, ShoppingCart, X } from 'lucide-react';
 import { HalamanWebsite, KonfigurasiSitus, ProdukWebsite } from '../../../../types';
 import { PETA_HALAMAN, TampilkanSeksi, TombolSitus, type ItemRfqPublik, type PropsSeksi } from './SiteSections';
 import { SorotanKatalog } from './SorotanKatalog';
 import { HeroModern } from './HeroModern';
+import { CommerceCartDrawer, useCommerceCart } from './CommerceCartPanel';
 import {
   adalahKonfigurasiSitus,
+  ecommerceEfektif,
   hrefTautan,
   muatSnapshot,
   selesaikanGambar,
@@ -210,6 +212,14 @@ export default function PublicWebsite({
     bahasa === 'en' && konfigurasiInggris && versiTerjemahan === versiSumber ? 'en' : 'id';
   const konfigurasiTampil = bahasaTampil === 'en' ? konfigurasiInggris ?? konfigurasi : konfigurasi;
   const t = (text: string) => translateWebsiteUi(text, bahasaTampil);
+  const ecommerceAktif = ecommerceEfektif(konfigurasiTampil).aktif;
+  const cart = useCommerceCart(ecommerceAktif);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
+  const [cartDrawerStep, setCartDrawerStep] = useState<'cart' | 'checkout'>('cart');
+  const bukaKeranjang = useCallback((step: 'cart' | 'checkout' = 'cart') => {
+    setCartDrawerStep(step);
+    setCartDrawerOpen(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -401,7 +411,9 @@ export default function PublicWebsite({
       onUbahJumlahRfq: ubahJumlahRfq,
       onHapusRfq: hapusDariRfq,
       onKosongkanRfq: kosongkanRfq,
-      onAjukanPenawaranLangsung: ajukanPenawaranLangsung
+      onAjukanPenawaranLangsung: ajukanPenawaranLangsung,
+      cart,
+      onOpenCartDrawer: bukaKeranjang
     }),
     [
       konfigurasiTampil,
@@ -417,7 +429,9 @@ export default function PublicWebsite({
       ubahJumlahRfq,
       hapusDariRfq,
       kosongkanRfq,
-      ajukanPenawaranLangsung
+      ajukanPenawaranLangsung,
+      cart,
+      bukaKeranjang
     ]
   );
 
@@ -550,27 +564,27 @@ export default function PublicWebsite({
             </nav>
 
             <div className="situs-header__actions hidden lg:flex items-center gap-2 ml-2">
-              {konfigurasiTampil.header.portalTeks && konfigurasiTampil.header.portalUrl && (
-                <a
-                  href={konfigurasiTampil.header.portalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 whitespace-nowrap"
-                >
-                  {konfigurasiTampil.header.portalTeks}
-                </a>
-              )}
-              {daftarRfq.length > 0 && (
+              {ecommerceAktif && (
                 <button
                   type="button"
-                  onClick={() => ke('kontak')}
+                  onClick={() => bukaKeranjang('cart')}
                   className={`${gayaTombolHeader} bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] border border-[color-mix(in_srgb,var(--brand)_35%,white)] hover:bg-[color-mix(in_srgb,var(--brand)_14%,white)] tabular-nums`}
                 >
-                  <ClipboardList className="w-3.5 h-3.5" />
-                  RFQ ({daftarRfq.length})
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  {t('Keranjang')} ({cart.totalUnit})
                 </button>
               )}
-              <HeaderAksi teks={konfigurasiTampil.header.utamaTeks} cfg={konfigurasiTampil} ke={ke} varian="isi" />
+              <HeaderAksi
+                teks={
+                  ecommerceAktif && /^request for quotation$/i.test(konfigurasiTampil.header.utamaTeks.trim())
+                    ? t('Belanja Sekarang')
+                    : konfigurasiTampil.header.utamaTeks
+                }
+                cfg={konfigurasiTampil}
+                ke={ke}
+                varian="isi"
+                paksaProduk={ecommerceAktif && /^request for quotation$/i.test(konfigurasiTampil.header.utamaTeks.trim())}
+              />
               <LanguageToggle language={bahasa} loading={bahasaMemuat} onChange={pilihBahasa} />
               {padaMasuk && (
                 <button
@@ -618,8 +632,31 @@ export default function PublicWebsite({
                     ))}
                 </div>
               ))}
-              <div className="flex gap-2 pt-2">
-                <HeaderAksi teks={konfigurasiTampil.header.utamaTeks} cfg={konfigurasiTampil} ke={ke} varian="isi" />
+              <div className="flex flex-wrap gap-2 pt-2">
+                {ecommerceAktif && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuTerbuka(false);
+                      bukaKeranjang('cart');
+                    }}
+                    className={`${gayaTombolHeader} bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] border border-[color-mix(in_srgb,var(--brand)_35%,white)] tabular-nums`}
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    {t('Keranjang')} ({cart.totalUnit})
+                  </button>
+                )}
+                <HeaderAksi
+                  teks={
+                    ecommerceAktif && /^request for quotation$/i.test(konfigurasiTampil.header.utamaTeks.trim())
+                      ? t('Belanja Sekarang')
+                      : konfigurasiTampil.header.utamaTeks
+                  }
+                  cfg={konfigurasiTampil}
+                  ke={ke}
+                  varian="isi"
+                  paksaProduk={ecommerceAktif && /^request for quotation$/i.test(konfigurasiTampil.header.utamaTeks.trim())}
+                />
                 <LanguageToggle language={bahasa} loading={bahasaMemuat} onChange={pilihBahasa} />
                 {padaMasuk && (
                   <button
@@ -759,6 +796,18 @@ export default function PublicWebsite({
           <p className="situs-footer__catatan text-xs text-slate-500 mt-8 border-t border-slate-800 pt-4">{konfigurasiTampil.footerCatatan}</p>
         </div>
       </footer>
+
+      {ecommerceAktif && (
+        <CommerceCartDrawer
+          open={cartDrawerOpen}
+          initialStep={cartDrawerStep}
+          pratinjau={pratinjau}
+          cfg={konfigurasiTampil}
+          products={konfigurasiTampil.produk.item}
+          cart={cart}
+          onClose={() => setCartDrawerOpen(false)}
+        />
+      )}
     </div>
     </WebsiteLanguageProvider>
   );
@@ -768,15 +817,17 @@ function HeaderAksi({
   teks,
   cfg,
   ke,
-  varian
+  varian,
+  paksaProduk = false
 }: {
   teks: string;
   cfg: KonfigurasiSitus;
   ke: (h: HalamanWebsite, k?: string) => void;
   varian: 'isi' | 'garis';
+  paksaProduk?: boolean;
 }) {
   if (!teks) return null;
-  const tautan = varian === 'isi' ? cfg.header.utamaTautan : cfg.header.cadanganTautan;
+  const tautan = paksaProduk ? { tipe: 'halaman' as const, nilai: 'produk' } : (varian === 'isi' ? cfg.header.utamaTautan : cfg.header.cadanganTautan);
   const kelas =
     varian === 'isi'
       ? 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] border border-[var(--brand)]'

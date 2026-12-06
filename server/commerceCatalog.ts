@@ -15,6 +15,14 @@ export interface CatalogProjection {
   read(source: CatalogSource): Promise<ProdukWebsite[]>;
 }
 
+/** Proyeksi katalog langsung dari snapshot CMS terbit (dipakai saat PostgreSQL e-commerce terpisah tidak dikonfigurasi). */
+export class SnapshotCatalogProjection implements CatalogProjection {
+  async read(source: CatalogSource): Promise<ProdukWebsite[]> {
+    const items = Array.isArray(source.snapshot.produk?.item) ? source.snapshot.produk.item : [];
+    return items.filter((item) => item && item.isActive === true);
+  }
+}
+
 export class PostgresCatalogProjection implements CatalogProjection {
   private readonly pool: Pool;
 

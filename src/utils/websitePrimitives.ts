@@ -308,9 +308,113 @@ export const adalahKonfigurasiSitus = (nilai: unknown): nilai is KonfigurasiSitu
   if (!objekSitus(kontak) || typeof kontak.telepon !== 'string' || typeof kontak.email !== 'string' ||
       typeof kontak.pesanPembukaWA !== 'string' ||
       !medanTeksOpsional(kontak, ['whatsapp', 'jamOperasional', 'alamatKantor', 'tautanPeta'])) return false;
+  if (nilai.ecommerce != null) {
+    const ec = nilai.ecommerce;
+    if (!objekSitus(ec) || typeof ec.aktif !== 'boolean' ||
+        typeof ec.izinkanPengirimanManual !== 'boolean' ||
+        typeof ec.transferBankAktif !== 'boolean' ||
+        typeof ec.qrisAktif !== 'boolean' ||
+        typeof ec.qrisMerchantNama !== 'string' ||
+        !medanTeksOpsional(ec, ['qrisImageUrl', 'qrisCatatan', 'catatanCheckout']) ||
+        !Array.isArray(ec.rekeningBank) ||
+        !ec.rekeningBank.every((r) => objekSitus(r) && typeof r.id === 'string' && typeof r.isActive === 'boolean' &&
+          typeof r.namaBank === 'string' && typeof r.nomorRekening === 'string' && typeof r.atasNama === 'string' &&
+          medanTeksOpsional(r, ['catatan'])) ||
+        !Array.isArray(ec.opsiPengiriman) ||
+        !ec.opsiPengiriman.every((o) => objekSitus(o) && typeof o.id === 'string' && typeof o.isActive === 'boolean' &&
+          typeof o.nama === 'string' && typeof o.estimasi === 'string' &&
+          typeof o.biayaIdr === 'number' && Number.isSafeInteger(o.biayaIdr) && o.biayaIdr >= 0 &&
+          medanTeksOpsional(o, ['keterangan']))) {
+      return false;
+    }
+  }
   return Array.isArray(footerKolom) && footerKolom.every(kolomTautanValid) &&
     medanTeksOpsional(nilai, ['footerCatatan', 'lastModifiedBy']);
 };
+
+export const ECOMMERCE_DEFAULT: import('../types').PengaturanEcommerceWebsite = {
+  aktif: true,
+  izinkanPengirimanManual: true,
+  transferBankAktif: true,
+  rekeningBank: [
+    {
+      id: 'bank-bca-1',
+      isActive: true,
+      namaBank: 'BCA',
+      nomorRekening: '000-000-0000',
+      atasNama: 'PT Anugrahmitra Selaras',
+      catatan: 'Cantumkan nomor pesanan pada berita transfer.'
+    }
+  ],
+  qrisAktif: true,
+  qrisMerchantNama: 'PT Anugrahmitra Selaras (REMEDI)',
+  qrisImageUrl: '',
+  qrisCatatan: 'Pindai kode QRIS menggunakan aplikasi m-Banking atau e-Wallet, lalu masukkan nomor referensi pembayaran.',
+  opsiPengiriman: [
+    {
+      id: 'ship-reguler',
+      isActive: true,
+      nama: 'Kurir Reguler',
+      estimasi: '2–4 Hari Kerja',
+      biayaIdr: 25000,
+      keterangan: 'Pengiriman standar paket alat kesehatan.'
+    },
+    {
+      id: 'ship-kargo',
+      isActive: true,
+      nama: 'Kargo Alkes / Ekspedisi Darat',
+      estimasi: '3–7 Hari Kerja',
+      biayaIdr: 75000,
+      keterangan: 'Untuk unit elektromedik & pesanan volume besar.'
+    },
+    {
+      id: 'ship-pickup',
+      isActive: true,
+      nama: 'Ambil Sendiri di Gudang REMEDI',
+      estimasi: 'Hari Kerja (09.00–16.00 WIB)',
+      biayaIdr: 0,
+      keterangan: 'Pengambilan langsung di gudang pusat setelah pembayaran terverifikasi.'
+    }
+  ],
+  catatanCheckout: 'Pesanan penjualan langsung diproses oleh tim penjualan & gudang setelah pembayaran dikonfirmasi.'
+};
+
+export function ecommerceEfektif(
+  cfg?: Pick<KonfigurasiSitus, 'ecommerce' | 'identitas'>
+): import('../types').PengaturanEcommerceWebsite {
+  const ec = cfg?.ecommerce;
+  if (!ec) {
+    return {
+      ...ECOMMERCE_DEFAULT,
+      qrisMerchantNama: cfg?.identitas?.nama ? `${cfg.identitas.nama} (REMEDI)` : ECOMMERCE_DEFAULT.qrisMerchantNama,
+      rekeningBank: ECOMMERCE_DEFAULT.rekeningBank.map((r) => ({ ...r })),
+      opsiPengiriman: ECOMMERCE_DEFAULT.opsiPengiriman.map((o) => ({ ...o }))
+    };
+  }
+  return {
+    ...ECOMMERCE_DEFAULT,
+    ...ec,
+    rekeningBank: Array.isArray(ec.rekeningBank) ? ec.rekeningBank : [],
+    opsiPengiriman: Array.isArray(ec.opsiPengiriman) ? ec.opsiPengiriman : []
+  };
+}
+
+/** Parsing harga numerik produk untuk penjualan langsung: prioritaskan hargaJualIdr terverifikasi, lalu hargaJualIdr > 0, lalu nominal Rp pada hargaTayang. */
+export function hargaProdukEcommerce(
+  item: Pick<import('../types').ProdukWebsite, 'hargaJualIdr' | 'hargaJualTerverifikasi' | 'hargaTayang'>
+): number | undefined {
+  if (typeof item.hargaJualIdr === 'number' && Number.isSafeInteger(item.hargaJualIdr) && item.hargaJualIdr > 0) {
+    return item.hargaJualIdr;
+  }
+  if (typeof item.hargaTayang === 'string') {
+    const match = item.hargaTayang.match(/rp\s*([\d.]+)/i);
+    if (match?.[1]) {
+      const parsed = Number(match[1].replace(/\./g, ''));
+      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return undefined;
+}
 
 export async function muatSnapshotDenganStatus(
   url: string,

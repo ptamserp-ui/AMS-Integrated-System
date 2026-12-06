@@ -32,10 +32,11 @@ import {
   Trash2
 } from 'lucide-react';
 import { HalamanWebsite, KonfigurasiSitus, ProdukWebsite, TautanWebsite, TipeFasyankes } from '../../../../types';
-import { cocokKategoriProduk, hrefTautan, selesaikanGambar } from '../../../../utils/websitePrimitives';
+import { cocokKategoriProduk, ecommerceEfektif, hrefTautan, selesaikanGambar } from '../../../../utils/websitePrimitives';
 import { siapkanPermintaanRfq, validasiBatasProdukRfq, type PermintaanRfqSesi } from '../../../../utils/websiteRfq';
 import { tampilanEfektif } from '../../../../utils/tampilan';
 import { SeksiProdukPublik, type ItemRfqPublik } from './PublicCatalogSection';
+import type { useCommerceCart } from './CommerceCartPanel';
 import { translateWebsiteUi, useWebsiteLanguage } from './WebsiteLanguage';
 
 export type { ItemRfqPublik };
@@ -56,6 +57,8 @@ export interface PropsSeksi {
   onHapusRfq?: (produkId: string) => void;
   onKosongkanRfq?: () => void;
   onAjukanPenawaranLangsung?: (produk: ProdukWebsite, jumlah?: number) => void;
+  cart?: ReturnType<typeof useCommerceCart>;
+  onOpenCartDrawer?: (step?: 'cart' | 'checkout') => void;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -226,14 +229,18 @@ export function SeksiHero({ cfg, ke }: PropsSeksi) {
           <h1 className="text-4xl sm:text-5xl xl:text-6xl leading-tight font-bold text-slate-900 mt-4">{judul}</h1>
           {subjudul && <p className="text-sm sm:text-base text-slate-600 mt-4 leading-relaxed max-w-2xl">{subjudul}</p>}
           <div className="flex flex-wrap gap-3 mt-6">
-            {(banner?.teksCtaUtama || hero.teksCtaUtama) && (
-              <TombolSitus
-                teks={banner?.teksCtaUtama || hero.teksCtaUtama}
-                tautan={banner?.tautanCtaUtama ?? hero.tautanCtaUtama}
-                cfg={cfg}
-                ke={ke}
-              />
-            )}
+            {(banner?.teksCtaUtama || hero.teksCtaUtama) && (() => {
+              const rawTeks = banner?.teksCtaUtama || hero.teksCtaUtama;
+              const isLegacyRfq = ecommerceEfektif(cfg).aktif && /^request for quotation$/i.test(rawTeks.trim());
+              return (
+                <TombolSitus
+                  teks={isLegacyRfq ? t('Belanja Sekarang') : rawTeks}
+                  tautan={isLegacyRfq ? { tipe: 'halaman', nilai: 'produk' } : (banner?.tautanCtaUtama ?? hero.tautanCtaUtama)}
+                  cfg={cfg}
+                  ke={ke}
+                />
+              );
+            })()}
             {(banner?.teksCtaCadangan || hero.teksCtaCadangan) && (
               <TombolSitus
                 teks={banner?.teksCtaCadangan || hero.teksCtaCadangan}
@@ -1050,9 +1057,13 @@ export function SeksiKontak({
         <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="text-base font-bold text-slate-900">{t('Formulir Permintaan Penawaran (RFQ)')}</h3>
+              <h3 className="text-base font-bold text-slate-900">
+                {ecommerceEfektif(cfg).aktif ? t('Hubungi Tim Penjualan & Bantuan Pesanan') : t('Formulir Permintaan Penawaran (RFQ)')}
+              </h3>
               <p className="text-xs text-slate-500 mt-1">
-                {t('Catat permintaan ke antrean tim penjualan atau teruskan langsung melalui surel resmi maupun WhatsApp.')}
+                {ecommerceEfektif(cfg).aktif
+                  ? t('Untuk pembelian langsung, silakan pilih produk dari katalog. Gunakan formulir ini untuk konsultasi teknis atau bantuan pesanan.')
+                  : t('Catat permintaan ke antrean tim penjualan atau teruskan langsung melalui surel resmi maupun WhatsApp.')}
               </p>
             </div>
             <button
@@ -1060,7 +1071,7 @@ export function SeksiKontak({
               onClick={() => ke('produk')}
               className="whitespace-nowrap px-3 py-1.5 rounded-full border border-slate-300 bg-slate-50 hover:bg-slate-100 text-2xs font-semibold text-slate-700 cursor-pointer"
             >
-              {t('+ Pilih Produk dari Katalog')}
+              {ecommerceEfektif(cfg).aktif ? t('Buka Katalog & Belanja') : t('+ Pilih Produk dari Katalog')}
             </button>
           </div>
 

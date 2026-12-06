@@ -2023,6 +2023,100 @@ export interface KonsultasiSitus {
   tautan: TautanWebsite;
 }
 
+export interface RekeningBankWebsite {
+  id: string;
+  isActive: boolean;
+  namaBank: string;
+  nomorRekening: string;
+  atasNama: string;
+  catatan?: string;
+}
+
+export interface OpsiPengirimanWebsite {
+  id: string;
+  isActive: boolean;
+  nama: string;
+  estimasi: string;
+  biayaIdr: number;
+  keterangan?: string;
+}
+
+export interface PengaturanEcommerceWebsite {
+  aktif: boolean;
+  izinkanPengirimanManual: boolean;
+  transferBankAktif: boolean;
+  rekeningBank: RekeningBankWebsite[];
+  qrisAktif: boolean;
+  qrisMerchantNama: string;
+  qrisImageUrl?: string;
+  qrisCatatan?: string;
+  opsiPengiriman: OpsiPengirimanWebsite[];
+  catatanCheckout?: string;
+}
+
+export type MetodePembayaranEcommerce = 'transfer_bank' | 'qris';
+
+export interface RiwayatPesananEcommerce {
+  waktu: string;
+  status: PesananEcommerceWebsite['status'];
+  aktor: string;
+  catatan?: string;
+}
+
+export interface PesananEcommerceWebsite {
+  id: string;
+  nomorPesanan: string;
+  requestId: string;
+  status: 'Menunggu Pembayaran' | 'Menunggu Verifikasi Pembayaran' | 'Diproses' | 'Dikirim' | 'Selesai' | 'Dibatalkan';
+  statusPembayaran?: 'Belum Dibayar' | 'Menunggu Verifikasi' | 'Terverifikasi' | 'Ditolak';
+  metodePembayaran: MetodePembayaranEcommerce;
+  rekeningTujuan?: {
+    id: string;
+    namaBank: string;
+    nomorRekening: string;
+    atasNama: string;
+  };
+  qrisMerchantNama?: string;
+  referensiPembayaran?: string;
+  pengiriman: {
+    tipe: 'preset' | 'manual';
+    opsiId?: string;
+    namaOpsi: string;
+    estimasi?: string;
+    biayaIdr: number;
+    nomorResi?: string;
+    catatan?: string;
+  };
+  pembeli: {
+    nama: string;
+    instansi?: string;
+    telepon: string;
+    email: string;
+    alamat: string;
+    kota: string;
+    provinsi: string;
+    kodePos?: string;
+    catatan?: string;
+  };
+  items: Array<{
+    productId: string;
+    variantId: string;
+    sku: string;
+    nama: string;
+    satuan: string;
+    hargaIdr: number;
+    quantity: number;
+    lineTotalIdr: number;
+  }>;
+  subtotalIdr: number;
+  biayaPengirimanIdr: number;
+  totalIdr: number;
+  catatanAdmin?: string;
+  riwayat?: RiwayatPesananEcommerce[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** Seluruh isi situs publik. Tidak ada teks hard-code di komponen renderer. */
 export interface KonfigurasiSitus {
   /** true = konten tampil di situs publik; false = tahan (on hold) */
@@ -2058,6 +2152,8 @@ export interface KonfigurasiSitus {
   /** Pengaturan visual: template, warna merek, font, urutan seksi Beranda (opsional;
    *  konfigurasi lama tanpa field ini dinormalkan ke default REMEDI Klasik). */
   tampilan?: TampilanSitus;
+  /** Pengaturan penjualan langsung e-commerce (keranjang, pembayaran Transfer Bank/QRIS, pengiriman). */
+  ecommerce?: PengaturanEcommerceWebsite;
 }
 
 /** Seluruh ID modul yang dapat diatur hak aksesnya di dalam aplikasi (termasuk overview & website). */

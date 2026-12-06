@@ -55,7 +55,11 @@ import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
 import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
 import { createCustomerRouter } from './server/customerRoutes';
-import { createCommerceCatalogRouter, PostgresCatalogProjection } from './server/commerceCatalog';
+import { createCommerceCatalogRouter, PostgresCatalogProjection, SnapshotCatalogProjection } from './server/commerceCatalog';
+import { CartValidationError } from './server/commerceCart';
+import { buatPesananEcommerce, KUNCI_PESANAN_WEBSITE, perbaruiPesananEcommerce } from './server/commerceOrders';
+import { requireCustomerOrigin } from './server/customerRoutes';
+import type { PesananEcommerceWebsite, ProdukWebsite } from './src/types';
 import { buildExecutiveSummary, validExecutivePeriod } from './server/executiveOverview';
 import { validasiPenerimaanPO } from './server/penerimaanPO';
 import { createCustomerErpRouter, type B2BCustomerReference } from './server/customerErpRoutes';
@@ -393,17 +397,166 @@ async function startServer() {
   }
 
   const commerceUrl = process.env.AMS_COMMERCE_POSTGRES_URL?.trim();
-  const commerceProjection = commerceUrl ? new PostgresCatalogProjection(commerceUrl) : null;
-  app.use('/api/store', createCommerceCatalogRouter(commerceProjection, () => {
+  const commerceProjection = commerceUrl ? new PostgresCatalogProjection(commerceUrl) : new SnapshotCatalogProjection();
+  const readCommerceSource = () => {
     const entry = dataSyncStore.getEntry('website_published');
-    if (!entry || !adalahKonfigurasiSitus(entry.value)) return null;
-    return { snapshot: entry.value, version: entry.version };
-  }, () => ({
-    stock: dataSyncStore.getEntry('stok_gudang')?.value,
-    recalls: dataSyncStore.getEntry('penarikan_produk')?.value,
-    licenses: dataSyncStore.getEntry('izin_edar')?.value,
-    bins: dataSyncStore.getEntry('gudang_bin')?.value
-  }), process.env.APP_URL?.trim()));
+    const candidate = entry?.value ?? bacaSnapshot();
+    if (!candidate || !adalahKonfigurasiSitus(candidate)) return null;
+    return { snapshot: candidate, version: entry?.version ?? 1 };
+  };
+  const readCommerceInventory = () => ({
+    stock: dataSyncStore.getEntry('stok_gudang')?.value ?? [],
+    recalls: dataSyncStore.getEntry('penarikan_produk')?.value ?? [],
+    licenses: dataSyncStore.getEntry('izin_edar')?.value ?? [],
+    bins: dataSyncStore.getEntry('gudang_bin')?.value ?? []
+  });
+  app.use('/api/store', createCommerceCatalogRouter(
+    commerceProjection,
+    readCommerceSource,
+    readCommerceInventory,
+    process.env.APP_URL?.trim()
+  ));
+
+  const storeCheckoutHits = new Map<string, { count: number; reset: number }>();
+  app.post('/api/store/checkout', requireCustomerOrigin(process.env.APP_URL?.trim()), express.json({ limit: '64kb' }), asyncHandler(async (req, res) => {
+    const now = Date.now();
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    let hit = storeCheckoutHits.get(ip);
+    if (!hit || hit.reset <= now) {
+      for (const [k, v] of storeCheckoutHits) if (v.reset <= now) storeCheckoutHits.delete(k);
+      hit = { count: 0, reset: now + 15 * 60 * 1000 };
+      storeCheckoutHits.set(ip, hit);
+    }
+    if (hit.count >= 25) {
+      return res.status(429).json({ error: 'RATE_LIMIT', pesan: 'Terlalu banyak permintaan checkout. Coba lagi nanti.' });
+    }
+    hit.count += 1;
+
+    const source = readCommerceSource();
+    if (!source || source.snapshot.isPublished !== true) {
+      return res.status(503).json({ error: 'STORE_UNAVAILABLE', pesan: 'Toko website belum diterbitkan.' });
+    }
+
+    let catalog: ProdukWebsite[];
+    try {
+      catalog = await commerceProjection.read(source);
+    } catch {
+      return res.status(503).json({ error: 'CATALOG_UNAVAILABLE', pesan: 'Katalog toko belum tersedia.' });
+    }
+
+    let pesanan: ReturnType<typeof buatPesananEcommerce>;
+    try {
+      pesanan = buatPesananEcommerce(req.body, source.snapshot, catalog, readCommerceInventory());
+    } catch (error) {
+      if (error instanceof CartValidationError) {
+        return res.status(error.status).json({ error: error.code, pesan: error.message });
+      }
+      throw error;
+    }
+
+    const existingRaw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+    if (existingRaw !== undefined && !Array.isArray(existingRaw)) {
+      return res.status(503).json({ error: 'ORDER_STORE_INVALID', pesan: 'Penyimpanan pesanan toko tidak valid.' });
+    }
+    const orders = (existingRaw ?? []) as Array<Record<string, unknown>>;
+    const existing = orders.find((o) => o && o.id === pesanan.id);
+    if (existing) {
+      return res.set('Cache-Control', 'no-store').json({ ok: true, order: existing });
+    }
+
+    const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, [pesanan, ...orders], 'website-public');
+    try {
+      broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+    } catch {
+      /* siaran realtime opsional */
+    }
+    return res.status(201).set('Cache-Control', 'no-store').json({ ok: true, order: pesanan });
+  }));
+
+  app.get('/api/store/orders', requireAuth, (req, res) => {
+    const perms = req.auth!.role.permissions;
+    const allowed =
+      Boolean(req.auth!.user.isHiddenDeveloper) ||
+      perms.website?.includes('view') ||
+      perms['sales-marketing']?.includes('view');
+    if (!allowed) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akses daftar pesanan toko ditolak.' });
+    }
+    const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+    const orders = Array.isArray(raw) ? raw : [];
+    return res.set('Cache-Control', 'no-store').json({ orders });
+  });
+
+  app.patch('/api/store/orders/:orderId/status', requireAuth, express.json({ limit: '16kb' }), asyncHandler(async (req, res) => {
+    const perms = req.auth!.role.permissions;
+    const allowed =
+      Boolean(req.auth!.user.isHiddenDeveloper) ||
+      perms.website?.includes('update') ||
+      perms.website?.includes('publish') ||
+      perms['sales-marketing']?.includes('update');
+    if (!allowed) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akses ubah status pesanan toko ditolak.' });
+    }
+    const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+    const validStatuses = ['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan'];
+    if (!validStatuses.includes(nextStatus)) {
+      return res.status(400).json({ error: 'INVALID_STATUS', pesan: 'Status pesanan tidak valid.' });
+    }
+    const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+    const orders = Array.isArray(raw) ? raw : [];
+    const idx = orders.findIndex((o) => o && typeof o === 'object' && (o as Record<string, unknown>).id === req.params.orderId);
+    if (idx < 0) {
+      return res.status(404).json({ error: 'NOT_FOUND', pesan: 'Pesanan tidak ditemukan.' });
+    }
+    const updatedOrder = {
+      ...(orders[idx] as Record<string, unknown>),
+      status: nextStatus,
+      updatedAt: new Date().toISOString()
+    };
+    const nextOrders = orders.map((o, i) => (i === idx ? updatedOrder : o));
+    const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, req.auth!.user.username);
+    try {
+      broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+    } catch {
+      /* siaran realtime opsional */
+    }
+    return res.set('Cache-Control', 'no-store').json({ ok: true, order: updatedOrder });
+  }));
+
+  app.patch('/api/store/orders/:orderId', requireAuth, express.json({ limit: '32kb' }), asyncHandler(async (req, res) => {
+    const perms = req.auth!.role.permissions;
+    const allowed =
+      Boolean(req.auth!.user.isHiddenDeveloper) ||
+      perms.website?.includes('update') ||
+      perms.website?.includes('publish') ||
+      perms['sales-marketing']?.includes('update');
+    if (!allowed) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akses ubah detail transaksi toko ditolak.' });
+    }
+    const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+    const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+    const idx = orders.findIndex((o) => o && typeof o === 'object' && o.id === req.params.orderId);
+    if (idx < 0) {
+      return res.status(404).json({ error: 'NOT_FOUND', pesan: 'Transaksi tidak ditemukan.' });
+    }
+    let updatedOrder: PesananEcommerceWebsite;
+    try {
+      updatedOrder = perbaruiPesananEcommerce(orders[idx], req.body, req.auth!.user.fullName || req.auth!.user.username);
+    } catch (error) {
+      if (error instanceof CartValidationError) {
+        return res.status(error.status).json({ error: error.code, pesan: error.message });
+      }
+      throw error;
+    }
+    const nextOrders = orders.map((o, i) => (i === idx ? updatedOrder : o));
+    const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, req.auth!.user.username);
+    try {
+      broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+    } catch {
+      /* siaran realtime opsional */
+    }
+    return res.set('Cache-Control', 'no-store').json({ ok: true, order: updatedOrder });
+  }));
 
   // Real-time WebSocket hub (/api/sync/ws) untuk sinkronisasi lintas user & perangkat
   interface SyncWsClient {

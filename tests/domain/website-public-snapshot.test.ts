@@ -23,6 +23,25 @@ describe('sumber snapshot situs publik', () => {
     vi.restoreAllMocks();
   });
 
+  it('tidak menampilkan Toko Online di header meski snapshot CMS masih menyimpan tautannya', async () => {
+    const cfg = snapshot();
+    cfg.header.portalTeks = 'Toko Online';
+    cfg.header.portalUrl = 'https://store.example.test/';
+    const sebelum = structuredClone(cfg);
+    const storage = { getItem: () => null };
+    vi.stubGlobal('window', { location: { search: '' }, localStorage: storage });
+    vi.stubGlobal('sessionStorage', storage);
+    const { default: PublicWebsite } = await import('../../src/components/modules/website/site/PublicWebsite');
+    const html = renderToString(createElement(PublicWebsite, { konfigurasi: cfg, padaMasuk: () => {} }));
+    const header = html.match(/<header\b[\s\S]*?<\/header>/)?.[0];
+    expect(header).toBeDefined();
+    expect(header).not.toContain('Toko Online');
+    expect(header).not.toContain(cfg.header.portalUrl);
+    expect(header).toContain(cfg.header.utamaTeks);
+    expect(header).toContain('Masuk');
+    expect(cfg).toEqual(sebelum);
+  });
+
   it('memuat seluruh halaman proyeksi katalog yang versinya konsisten', async () => {
     const cfg = snapshot();
     const produk = buatKatalogProdukDariDaftarHarga()[0];

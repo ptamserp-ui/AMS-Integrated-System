@@ -43,6 +43,7 @@ import { produkKatalogUntukPenjualan, produkKatalogUntukWebsite } from './produc
 import {
   WEBSITE_MEDIA_KEY,
   KUNCI_KATEGORI,
+  ECOMMERCE_DEFAULT,
   slugifyWebsite,
   cocokKategoriProduk,
   fotoProdukSitus,
@@ -569,8 +570,8 @@ export function bangunKontenDefault(sumber: SumberKontenWebsite): KonfigurasiSit
     },
 
     header: {
-      utamaTeks: 'Request for Quotation',
-      utamaTautan: { tipe: 'halaman', nilai: 'kontak' },
+      utamaTeks: 'Belanja Sekarang',
+      utamaTautan: { tipe: 'halaman', nilai: 'produk' },
       cadanganTeks: 'Hubungi Kami',
       cadanganTautan: { tipe: 'telepon', nilai: IDENTITAS_PERUSAHAAN.telepon },
       portalTeks: 'Toko Online',
@@ -588,8 +589,8 @@ export function bangunKontenDefault(sumber: SumberKontenWebsite): KonfigurasiSit
       gambarUrl: '/site/banner-hero-remedi.jpg',
       banner: [],
       bingkaiGambar: 'border',
-      teksCtaUtama: 'Request for Quotation',
-      tautanCtaUtama: { tipe: 'halaman', nilai: 'kontak' },
+      teksCtaUtama: 'Belanja Sekarang',
+      tautanCtaUtama: { tipe: 'halaman', nilai: 'produk' },
       teksCtaCadangan: 'Lihat Katalog Produk',
       tautanCtaCadangan: { tipe: 'halaman', nilai: 'produk' }
     },
@@ -636,14 +637,14 @@ export function bangunKontenDefault(sumber: SumberKontenWebsite): KonfigurasiSit
     konsultasi: {
       isActive: true,
       kepala: {
-        judul: 'Ajukan Penawaran untuk Kebutuhan Alat Kesehatan Anda',
+        judul: 'Belanja Langsung Alat Kesehatan Resmi & Terdaftar',
         subjudul:
-          'Mohon mengisi formulir, dan tuliskan pada kolom pesan jenis produk yang ingin Anda tanyakan.'
+          'Pilih produk dari katalog, masukkan ke keranjang belanja, tentukan opsi pengiriman, dan selesaikan pembayaran melalui Transfer Bank atau QRIS.'
       },
       catatan:
         'Katalog, daftar harga, formulir purchase order, dan kartu garansi tersedia pada halaman Resources situs resmi REMEDI.',
-      teksCta: 'Request for Quotation',
-      tautan: { tipe: 'halaman', nilai: 'kontak' }
+      teksCta: 'Belanja Sekarang',
+      tautan: { tipe: 'halaman', nilai: 'produk' }
     },
 
     statistik: {
@@ -859,7 +860,12 @@ export function bangunKontenDefault(sumber: SumberKontenWebsite): KonfigurasiSit
       }
     ],
 
-    footerCatatan: `© ${new Date().getFullYear()} ${IDENTITAS_PERUSAHAAN.nama} (REMEDI). Seluruh hak cipta dilindungi. Produsen, agen, dan distributor alat kesehatan sejak ${IDENTITAS_RUJUKAN.tahunBerdiri} — distribusi dijalankan sesuai Cara Distribusi Alat Kesehatan yang Baik (CDAKB) Kementerian Kesehatan RI.`
+    footerCatatan: `© ${new Date().getFullYear()} ${IDENTITAS_PERUSAHAAN.nama} (REMEDI). Seluruh hak cipta dilindungi. Produsen, agen, dan distributor alat kesehatan sejak ${IDENTITAS_RUJUKAN.tahunBerdiri} — distribusi dijalankan sesuai Cara Distribusi Alat Kesehatan yang Baik (CDAKB) Kementerian Kesehatan RI.`,
+    ecommerce: {
+      ...ECOMMERCE_DEFAULT,
+      rekeningBank: ECOMMERCE_DEFAULT.rekeningBank.map((r) => ({ ...r })),
+      opsiPengiriman: ECOMMERCE_DEFAULT.opsiPengiriman.map((o) => ({ ...o }))
+    }
   };
 }
 

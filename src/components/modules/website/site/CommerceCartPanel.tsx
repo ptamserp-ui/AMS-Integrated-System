@@ -1,9 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ProdukWebsite } from '../../../../types';
-import { formatRupiah } from '../../../../utils/payroll';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  bacaKeranjangToko, CommerceCartChangedError, CommerceCartDataError, COMMERCE_CART_STORAGE_KEY, simpanKeranjangToko, validasiKeranjangToko,
-  type CommerceCartItem, type CommerceQuote
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Minus,
+  Plus,
+  QrCode,
+  ShoppingBag,
+  ShoppingCart,
+  Trash2,
+  Truck,
+  X
+} from 'lucide-react';
+import type {
+  KonfigurasiSitus,
+  MetodePembayaranEcommerce,
+  PesananEcommerceWebsite,
+  ProdukWebsite
+} from '../../../../types';
+import { formatRupiah } from '../../../../utils/payroll';
+import { ecommerceEfektif, hargaProdukEcommerce, selesaikanGambar } from '../../../../utils/websitePrimitives';
+import { terapkanVarianProduk } from '../../../../utils/productCatalogPrimitives';
+import {
+  bacaKeranjangToko,
+  CommerceCartChangedError,
+  CommerceCartDataError,
+  COMMERCE_CART_STORAGE_KEY,
+  kirimCheckoutToko,
+  simpanKeranjangToko,
+  validasiKeranjangToko,
+  type CommerceCartItem,
+  type CommerceQuote
 } from '../../../../services/commerceCart';
 import { translateWebsiteUi, useWebsiteLanguage } from './WebsiteLanguage';
 
@@ -32,8 +63,8 @@ export function useCommerceCart(enabled: boolean) {
         busyRef.current = true;
         void validasiKeranjangToko(saved).then((value) => {
           if (active && version === versionRef.current) setQuote(value);
-        }).catch((failure: unknown) => {
-          if (active && version === versionRef.current) setError(failure instanceof Error ? failure.message : 'Validasi keranjang gagal.');
+        }).catch(() => {
+          // Biarkan checkout tetap menggunakan kalkulasi katalog terbit jika proyeksi stok belum terisi
         }).finally(() => {
           if (active) { setBusy(false); busyRef.current = false; }
         });
@@ -64,7 +95,7 @@ export function useCommerceCart(enabled: boolean) {
     };
   }, [enabled]);
 
-  const ubah = async (next: CommerceCartItem[], allowRemoval = false) => {
+  const ubah = async (next: CommerceCartItem[], _allowRemoval = false) => {
     if (!readable || busyRef.current) return;
     busyRef.current = true;
     const version = versionRef.current;
@@ -72,17 +103,12 @@ export function useCommerceCart(enabled: boolean) {
     setQuote(null);
     setError('');
     let result: CommerceQuote | null = null;
-    let warning = '';
     try {
-      result = await validasiKeranjangToko(next);
-    } catch (failure) {
-      warning = failure instanceof Error ? failure.message : 'Validasi keranjang gagal.';
-      if (!allowRemoval) {
-        if (version === versionRef.current) setError(warning);
-        setBusy(false);
-        busyRef.current = false;
-        return;
+      if (next.length > 0) {
+        result = await validasiKeranjangToko(next);
       }
+    } catch {
+      // Tetap izinkan perubahan keranjang lokal; checkout server melakukan validasi final
     }
     try {
       if (version !== versionRef.current) {
@@ -91,7 +117,6 @@ export function useCommerceCart(enabled: boolean) {
       simpanKeranjangToko(next, items);
       setItems(next);
       setQuote(result);
-      if (warning) setError(`Item dihapus, tetapi keranjang belum tervalidasi: ${warning}`);
     } catch (failure) {
       if (failure instanceof CommerceCartChangedError) {
         try {
@@ -110,6 +135,7 @@ export function useCommerceCart(enabled: boolean) {
       busyRef.current = false;
     }
   };
+
   const tambah = (productId: string, variantId: string, quantity: number) => {
     const index = items.findIndex((item) => item.productId === productId && item.variantId === variantId);
     const next = index < 0
@@ -117,6 +143,19 @@ export function useCommerceCart(enabled: boolean) {
       : items.map((item, i) => i === index ? { ...item, quantity: item.quantity + quantity } : item);
     void ubah(next);
   };
+
+  const kosongkan = () => {
+    try {
+      simpanKeranjangToko([]);
+      setItems([]);
+      setQuote(null);
+      setReadable(true);
+      setError('');
+    } catch {
+      setError('Keranjang tidak dapat dikosongkan di perangkat.');
+    }
+  };
+
   const refresh = async () => {
     if (!readable || busyRef.current || !items.length) return;
     busyRef.current = true;
@@ -127,13 +166,14 @@ export function useCommerceCart(enabled: boolean) {
     try {
       const result = await validasiKeranjangToko(items);
       if (version === versionRef.current) setQuote(result);
-    } catch (failure) {
-      if (version === versionRef.current) setError(failure instanceof Error ? failure.message : 'Validasi keranjang gagal.');
+    } catch {
+      // Abaikan jika stok gudang belum diisi
     } finally {
       setBusy(false);
       busyRef.current = false;
     }
   };
+
   const kosongkanRusak = () => {
     try {
       const current = bacaKeranjangToko();
@@ -158,78 +198,905 @@ export function useCommerceCart(enabled: boolean) {
       setError('Keranjang tidak dapat disimpan di perangkat.');
     }
   };
-  return { items, quote, error, busy, readable, tambah, ubah, refresh, kosongkanRusak };
+
+  const totalUnit = useMemo(
+    () => items.reduce((acc, item) => acc + item.quantity, 0),
+    [items]
+  );
+
+  return { items, quote, error, busy, readable, totalUnit, tambah, ubah, kosongkan, refresh, kosongkanRusak };
 }
 
+function buatUuidV4(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+export function CommerceCartDrawer({
+  open,
+  initialStep = 'cart',
+  pratinjau = false,
+  cfg,
+  products,
+  cart,
+  onClose
+}: {
+  open: boolean;
+  initialStep?: 'cart' | 'checkout';
+  pratinjau?: boolean;
+  cfg: KonfigurasiSitus;
+  products: ProdukWebsite[];
+  cart: ReturnType<typeof useCommerceCart>;
+  onClose: () => void;
+}) {
+  const bahasa = useWebsiteLanguage();
+  const t = (text: string) => translateWebsiteUi(text, bahasa);
+  const ec = useMemo(() => ecommerceEfektif(cfg), [cfg]);
+  const rekeningAktif = useMemo(() => ec.rekeningBank.filter((r) => r.isActive), [ec.rekeningBank]);
+  const pengirimanAktif = useMemo(() => ec.opsiPengiriman.filter((o) => o.isActive), [ec.opsiPengiriman]);
+
+  const [step, setStep] = useState<'cart' | 'checkout' | 'success'>(initialStep);
+  const [metodePembayaran, setMetodePembayaran] = useState<MetodePembayaranEcommerce>(
+    ec.transferBankAktif ? 'transfer_bank' : 'qris'
+  );
+  const [rekeningId, setRekeningId] = useState<string>(rekeningAktif[0]?.id ?? '');
+  const [referensiPembayaran, setReferensiPembayaran] = useState('');
+
+  const [tipePengiriman, setTipePengiriman] = useState<'preset' | 'manual'>(
+    pengirimanAktif.length > 0 ? 'preset' : 'manual'
+  );
+  const [opsiPengirimanId, setOpsiPengirimanId] = useState<string>(pengirimanAktif[0]?.id ?? '');
+  const [namaOpsiManual, setNamaOpsiManual] = useState('');
+  const [estimasiManual, setEstimasiManual] = useState('');
+  const [catatanPengiriman, setCatatanPengiriman] = useState('');
+
+  const [pembeli, setPembeli] = useState({
+    nama: '',
+    instansi: '',
+    telepon: '',
+    email: '',
+    alamat: '',
+    kota: '',
+    provinsi: '',
+    kodePos: '',
+    catatan: ''
+  });
+
+  const [submitBusy, setSubmitBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [pesananBerhasil, setPesananBerhasil] = useState<PesananEcommerceWebsite | null>(null);
+  const [copiedBankId, setCopiedBankId] = useState<string | null>(null);
+  const requestIdRef = useRef<string>(buatUuidV4());
+
+  useEffect(() => {
+    if (open) {
+      setStep(initialStep);
+      setCheckoutError('');
+      setPesananBerhasil(null);
+    }
+  }, [open, initialStep]);
+
+  useEffect(() => {
+    if (!rekeningId && rekeningAktif[0]) setRekeningId(rekeningAktif[0].id);
+  }, [rekeningId, rekeningAktif]);
+
+  useEffect(() => {
+    if (!opsiPengirimanId && pengirimanAktif[0]) setOpsiPengirimanId(pengirimanAktif[0].id);
+  }, [opsiPengirimanId, pengirimanAktif]);
+
+  const itemRincian = useMemo(() => {
+    return cart.items.map((item) => {
+      const product = products.find((p) => p.id === item.productId);
+      const variant = product?.varianSku?.find((v) => v.id === item.variantId);
+      const effectiveProduct = product && variant ? terapkanVarianProduk(product, variant) : product;
+      const quoted = cart.quote?.items.find(
+        (q) => q.productId === item.productId && q.variantId === item.variantId
+      );
+      const hargaSatuan = quoted?.priceIdr ?? (effectiveProduct ? hargaProdukEcommerce(effectiveProduct) : undefined);
+      const subtotalBaris = quoted?.lineTotalIdr ?? (hargaSatuan !== undefined ? hargaSatuan * item.quantity : undefined);
+      const foto = selesaikanGambar(effectiveProduct?.imageUrls?.[0] ?? effectiveProduct?.imageUrl);
+      return {
+        item,
+        product: effectiveProduct,
+        sku: variant?.kodeSKU || effectiveProduct?.kodeSKU || item.variantId || item.productId,
+        hargaSatuan,
+        subtotalBaris,
+        foto
+      };
+    });
+  }, [cart.items, cart.quote, products]);
+
+  const subtotalProduk = useMemo(() => {
+    if (cart.quote) return cart.quote.subtotalIdr;
+    return itemRincian.reduce((sum, row) => sum + (row.subtotalBaris ?? 0), 0);
+  }, [cart.quote, itemRincian]);
+
+  const semuaPunyaHarga = itemRincian.length > 0 && itemRincian.every((r) => r.hargaSatuan !== undefined);
+
+  const opsiPresetDipilih = useMemo(
+    () => pengirimanAktif.find((o) => o.id === opsiPengirimanId) ?? pengirimanAktif[0],
+    [pengirimanAktif, opsiPengirimanId]
+  );
+
+  const biayaPengiriman = tipePengiriman === 'preset' ? (opsiPresetDipilih?.biayaIdr ?? 0) : 0;
+  const totalBayar = subtotalProduk + biayaPengiriman;
+  const qrisImageSrc = selesaikanGambar(ec.qrisImageUrl);
+
+  if (!open) return null;
+
+  const salinRekening = async (id: string, nomor: string) => {
+    try {
+      await navigator.clipboard.writeText(nomor);
+      setCopiedBankId(id);
+      window.setTimeout(() => setCopiedBankId(null), 2000);
+    } catch {
+      // Abaikan jika clipboard diblokir
+    }
+  };
+
+  const prosesCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pratinjau || submitBusy) return;
+    setCheckoutError('');
+
+    if (cart.items.length === 0) {
+      setCheckoutError('Keranjang belanja masih kosong.');
+      return;
+    }
+    if (!semuaPunyaHarga) {
+      setCheckoutError('Sebagian produk belum memiliki harga jual nominal. Hapus item tersebut atau hubungi tim penjualan.');
+      return;
+    }
+    if (tipePengiriman === 'manual' && !namaOpsiManual.trim()) {
+      setCheckoutError('Tuliskan nama kurir atau metode pengiriman manual.');
+      return;
+    }
+    if (tipePengiriman === 'preset' && !opsiPresetDipilih) {
+      setCheckoutError('Pilih opsi pengiriman terlebih dahulu.');
+      return;
+    }
+
+    setSubmitBusy(true);
+    try {
+      const order = await kirimCheckoutToko({
+        requestId: requestIdRef.current,
+        items: cart.items,
+        metodePembayaran,
+        ...(metodePembayaran === 'transfer_bank' && rekeningId ? { rekeningId } : {}),
+        ...(referensiPembayaran.trim() ? { referensiPembayaran: referensiPembayaran.trim() } : {}),
+        pengiriman:
+          tipePengiriman === 'preset' && opsiPresetDipilih
+            ? {
+                tipe: 'preset',
+                opsiId: opsiPresetDipilih.id,
+                ...(catatanPengiriman.trim() ? { catatan: catatanPengiriman.trim() } : {})
+              }
+            : {
+                tipe: 'manual',
+                namaOpsi: namaOpsiManual.trim(),
+                ...(estimasiManual.trim() ? { estimasi: estimasiManual.trim() } : {}),
+                ...(catatanPengiriman.trim() ? { catatan: catatanPengiriman.trim() } : {})
+              },
+        pembeli: {
+          nama: pembeli.nama.trim(),
+          ...(pembeli.instansi.trim() ? { instansi: pembeli.instansi.trim() } : {}),
+          telepon: pembeli.telepon.trim(),
+          email: pembeli.email.trim(),
+          alamat: pembeli.alamat.trim(),
+          kota: pembeli.kota.trim(),
+          provinsi: pembeli.provinsi.trim(),
+          ...(pembeli.kodePos.trim() ? { kodePos: pembeli.kodePos.trim() } : {}),
+          ...(pembeli.catatan.trim() ? { catatan: pembeli.catatan.trim() } : {})
+        }
+      });
+      setPesananBerhasil(order);
+      requestIdRef.current = buatUuidV4();
+      cart.kosongkan();
+      setStep('success');
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : 'Gagal memproses pesanan.');
+    } finally {
+      setSubmitBusy(false);
+    }
+  };
+
+  const inputCls =
+    'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[color-mix(in_srgb,var(--brand)_20%,transparent)]';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/55"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Keranjang Belanja & Checkout')}
+      onClick={onClose}
+    >
+      <div
+        className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header Drawer */}
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)]">
+              <ShoppingBag className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                {step === 'cart'
+                  ? `${t('Keranjang Belanja')} (${cart.totalUnit})`
+                  : step === 'checkout'
+                    ? t('Checkout & Pembayaran')
+                    : t('Pesanan Berhasil Dibuat')}
+              </h2>
+              <p className="text-2xs text-slate-500">
+                {cfg.identitas.nama} · {t('Penjualan Langsung')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('Tutup keranjang')}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Body Drawer */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {cart.error && (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+              {t(cart.error)}
+            </p>
+          )}
+          {!cart.readable && cart.error && (
+            <button
+              type="button"
+              className="text-xs font-semibold text-rose-700 underline cursor-pointer"
+              onClick={() => {
+                if (window.confirm(t('Kosongkan data keranjang pada perangkat ini?'))) cart.kosongkanRusak();
+              }}
+            >
+              {t('Kosongkan data keranjang')}
+            </button>
+          )}
+
+          {step === 'cart' && (
+            <>
+              {cart.items.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-6 py-12 text-center">
+                  <ShoppingCart className="mx-auto h-10 w-10 text-slate-300" />
+                  <p className="mt-3 text-sm font-bold text-slate-800">{t('Keranjang belanja kosong.')}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {t('Pilih alat kesehatan dari katalog untuk memulai pembelian langsung.')}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {itemRincian.map(({ item, product, sku, hargaSatuan, subtotalBaris, foto }) => (
+                    <div
+                      key={`${item.productId}::${item.variantId}`}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3.5"
+                    >
+                      <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-center">
+                        {foto ? (
+                          <img src={foto} alt={product?.nama ?? item.productId} className="h-full w-full object-contain p-1" />
+                        ) : (
+                          <ShoppingBag className="h-6 w-6 text-slate-300" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-900 leading-snug">
+                          {product?.nama ?? item.productId}
+                        </p>
+                        <p className="mt-0.5 text-2xs font-mono text-slate-500">{sku}</p>
+                        <p className="mt-1 text-xs font-bold text-[var(--brand)] tabular-nums">
+                          {hargaSatuan !== undefined ? formatRupiah(hargaSatuan) : t('Harga belum tersedia')}
+                        </p>
+                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                          <div className="inline-flex items-center rounded-lg border border-slate-300 bg-slate-50">
+                            <button
+                              type="button"
+                              disabled={cart.busy || item.quantity <= 1}
+                              aria-label={t('Kurangi jumlah')}
+                              onClick={() =>
+                                void cart.ubah(
+                                  cart.items.map((row) =>
+                                    row === item ? { ...row, quantity: row.quantity - 1 } : row
+                                  )
+                                )
+                              }
+                              className="p-1.5 text-slate-600 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Minus className="h-3 w-3" />
+                            </button>
+                            <span className="px-2.5 text-xs font-bold tabular-nums text-slate-900">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={cart.busy}
+                              aria-label={t('Tambah jumlah')}
+                              onClick={() =>
+                                void cart.ubah(
+                                  cart.items.map((row) =>
+                                    row === item ? { ...row, quantity: row.quantity + 1 } : row
+                                  )
+                                )
+                              }
+                              className="p-1.5 text-slate-600 hover:text-slate-900 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {subtotalBaris !== undefined && (
+                              <span className="text-xs font-bold text-slate-900 tabular-nums">
+                                {formatRupiah(subtotalBaris)}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={cart.busy}
+                              aria-label={t('Hapus')}
+                              onClick={() =>
+                                void cart.ubah(
+                                  cart.items.filter((row) => row !== item),
+                                  true
+                                )
+                              }
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {step === 'checkout' && (
+            <form id="form-checkout-toko" onSubmit={prosesCheckout} className="space-y-5">
+              <button
+                type="button"
+                onClick={() => setStep('cart')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {t('Kembali ke Keranjang')}
+              </button>
+
+              {pratinjau && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                  {t('Mode pratinjau CMS: pesanan tidak dikirim ke server.')}
+                </p>
+              )}
+
+              {checkoutError && (
+                <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+                  {checkoutError}
+                </p>
+              )}
+
+              {/* 1. Data Pembeli & Alamat */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  1. {t('Data Pembeli & Alamat Pengiriman')}
+                </h3>
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      {t('Nama Penerima')} *
+                    </label>
+                    <input
+                      required
+                      maxLength={120}
+                      value={pembeli.nama}
+                      onChange={(e) => setPembeli({ ...pembeli, nama: e.target.value })}
+                      placeholder="Nama lengkap penerima"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      {t('Instansi / Perusahaan (Opsional)')}
+                    </label>
+                    <input
+                      maxLength={160}
+                      value={pembeli.instansi}
+                      onChange={(e) => setPembeli({ ...pembeli, instansi: e.target.value })}
+                      placeholder="RS / Klinik / PT (bila ada)"
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      {t('No. Telepon / WhatsApp')} *
+                    </label>
+                    <input
+                      required
+                      maxLength={40}
+                      value={pembeli.telepon}
+                      onChange={(e) => setPembeli({ ...pembeli, telepon: e.target.value })}
+                      placeholder="0812..."
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      Email *
+                    </label>
+                    <input
+                      required
+                      type="email"
+                      maxLength={160}
+                      value={pembeli.email}
+                      onChange={(e) => setPembeli({ ...pembeli, email: e.target.value })}
+                      placeholder="nama@email.com"
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                    {t('Alamat Lengkap Pengiriman')} *
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    maxLength={400}
+                    value={pembeli.alamat}
+                    onChange={(e) => setPembeli({ ...pembeli, alamat: e.target.value })}
+                    placeholder="Jalan, nomor gedung/rumah, RT/RW, kecamatan"
+                    className={inputCls}
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      {t('Kota / Kab.')} *
+                    </label>
+                    <input
+                      required
+                      maxLength={100}
+                      value={pembeli.kota}
+                      onChange={(e) => setPembeli({ ...pembeli, kota: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      {t('Provinsi')} *
+                    </label>
+                    <input
+                      required
+                      maxLength={100}
+                      value={pembeli.provinsi}
+                      onChange={(e) => setPembeli({ ...pembeli, provinsi: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                      {t('Kode Pos')}
+                    </label>
+                    <input
+                      maxLength={20}
+                      value={pembeli.kodePos}
+                      onChange={(e) => setPembeli({ ...pembeli, kodePos: e.target.value })}
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Opsi Pengiriman Barang */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Truck className="h-4 w-4 text-[var(--brand)]" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    2. {t('Opsi Pengiriman Barang')}
+                  </h3>
+                </div>
+                <div className="space-y-2">
+                  {pengirimanAktif.map((opsi) => {
+                    const selected = tipePengiriman === 'preset' && opsiPresetDipilih?.id === opsi.id;
+                    return (
+                      <label
+                        key={opsi.id}
+                        className={`flex items-start justify-between gap-3 rounded-xl border p-3 text-xs cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_6%,white)]'
+                            : 'border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <input
+                            type="radio"
+                            name="opsi-pengiriman"
+                            checked={selected}
+                            onChange={() => {
+                              setTipePengiriman('preset');
+                              setOpsiPengirimanId(opsi.id);
+                            }}
+                            className="mt-0.5 accent-[var(--brand)]"
+                          />
+                          <div>
+                            <p className="font-bold text-slate-900">{opsi.nama}</p>
+                            {opsi.estimasi && <p className="text-2xs text-slate-500">{opsi.estimasi}</p>}
+                            {opsi.keterangan && <p className="text-2xs text-slate-500 mt-0.5">{opsi.keterangan}</p>}
+                          </div>
+                        </div>
+                        <span className="font-bold text-slate-900 tabular-nums shrink-0">
+                          {opsi.biayaIdr === 0 ? t('Gratis') : formatRupiah(opsi.biayaIdr)}
+                        </span>
+                      </label>
+                    );
+                  })}
+
+                  {ec.izinkanPengirimanManual && (
+                    <div
+                      className={`rounded-xl border p-3 text-xs transition-colors ${
+                        tipePengiriman === 'manual'
+                          ? 'border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_6%,white)]'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="opsi-pengiriman"
+                          checked={tipePengiriman === 'manual'}
+                          onChange={() => setTipePengiriman('manual')}
+                          className="mt-0.5 accent-[var(--brand)]"
+                        />
+                        <div className="flex-1">
+                          <p className="font-bold text-slate-900">{t('Input Opsi Pengiriman Manual')}</p>
+                          <p className="text-2xs text-slate-500">
+                            {t('Tentukan kurir / ekspedisi pilihan Anda sendiri (mis. JNE Trucking, ekspedisi langganan, atau kurir khusus).')}
+                          </p>
+                        </div>
+                      </label>
+                      {tipePengiriman === 'manual' && (
+                        <div className="mt-3 pl-6 space-y-2">
+                          <input
+                            required
+                            maxLength={120}
+                            value={namaOpsiManual}
+                            onChange={(e) => setNamaOpsiManual(e.target.value)}
+                            placeholder="Nama kurir / ekspedisi (cth: JNE Trucking / Indah Cargo)"
+                            className={inputCls}
+                          />
+                          <div className="grid sm:grid-cols-2 gap-2">
+                            <input
+                              maxLength={80}
+                              value={estimasiManual}
+                              onChange={(e) => setEstimasiManual(e.target.value)}
+                              placeholder="Estimasi / layanan (opsional)"
+                              className={inputCls}
+                            />
+                            <input
+                              maxLength={240}
+                              value={catatanPengiriman}
+                              onChange={(e) => setCatatanPengiriman(e.target.value)}
+                              placeholder="Catatan pengiriman (opsional)"
+                              className={inputCls}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Metode Pembayaran */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-[var(--brand)]" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    3. {t('Metode Pembayaran')}
+                  </h3>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  {ec.transferBankAktif && (
+                    <button
+                      type="button"
+                      onClick={() => setMetodePembayaran('transfer_bank')}
+                      className={`flex items-center gap-2.5 rounded-xl border p-3 text-left text-xs cursor-pointer transition-colors ${
+                        metodePembayaran === 'transfer_bank'
+                          ? 'border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_8%,white)] text-slate-900 font-bold'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold'
+                      }`}
+                    >
+                      <Building2 className="h-4 w-4 text-[var(--brand)] shrink-0" />
+                      <span>{t('Transfer Bank')}</span>
+                    </button>
+                  )}
+                  {ec.qrisAktif && (
+                    <button
+                      type="button"
+                      onClick={() => setMetodePembayaran('qris')}
+                      className={`flex items-center gap-2.5 rounded-xl border p-3 text-left text-xs cursor-pointer transition-colors ${
+                        metodePembayaran === 'qris'
+                          ? 'border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_8%,white)] text-slate-900 font-bold'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold'
+                      }`}
+                    >
+                      <QrCode className="h-4 w-4 text-[var(--brand)] shrink-0" />
+                      <span>QRIS</span>
+                    </button>
+                  )}
+                </div>
+
+                {metodePembayaran === 'transfer_bank' && ec.transferBankAktif && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5 text-xs">
+                    {rekeningAktif.length > 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-2xs font-bold text-slate-700">{t('Pilih Rekening Tujuan Transfer')}:</p>
+                        {rekeningAktif.map((rek) => (
+                          <label
+                            key={rek.id}
+                            className={`flex items-center justify-between gap-2 rounded-lg border bg-white p-2.5 cursor-pointer ${
+                              rekeningId === rek.id ? 'border-[var(--brand)]' : 'border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2">
+                              <input
+                                type="radio"
+                                name="rekening-bank"
+                                checked={rekeningId === rek.id}
+                                onChange={() => setRekeningId(rek.id)}
+                                className="mt-0.5 accent-[var(--brand)]"
+                              />
+                              <div>
+                                <p className="font-bold text-slate-900">{rek.namaBank} · <span className="font-mono">{rek.nomorRekening}</span></p>
+                                <p className="text-2xs text-slate-600">a.n. {rek.atasNama}</p>
+                                {rek.catatan && <p className="text-2xs text-slate-500 mt-0.5">{rek.catatan}</p>}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                void salinRekening(rek.id, rek.nomorRekening);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-2xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                            >
+                              {copiedBankId === rek.id ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                              {copiedBankId === rek.id ? t('Tersalin') : t('Salin')}
+                            </button>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-2xs text-slate-600">
+                        {t('Rekening tujuan akan dikonfirmasikan pada ringkasan pesanan oleh tim penjualan.')}
+                      </p>
+                    )}
+                    <div>
+                      <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                        {t('Nomor Referensi / Berita Transfer (Opsional)')}
+                      </label>
+                      <input
+                        maxLength={160}
+                        value={referensiPembayaran}
+                        onChange={(e) => setReferensiPembayaran(e.target.value)}
+                        placeholder="Isi jika sudah melakukan transfer (mis. TRF-123456)"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {metodePembayaran === 'qris' && ec.qrisAktif && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900">QRIS · {ec.qrisMerchantNama}</span>
+                      <span className="rounded bg-blue-100 px-2 py-0.5 text-2xs font-bold text-blue-800">QRIS</span>
+                    </div>
+                    {qrisImageSrc ? (
+                      <div className="mx-auto max-w-[220px] rounded-xl border border-slate-200 bg-white p-2">
+                        <img src={qrisImageSrc} alt={`QRIS ${ec.qrisMerchantNama}`} className="w-full h-auto object-contain" />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-center text-2xs text-slate-500">
+                        <QrCode className="mx-auto h-10 w-10 text-slate-400 mb-1.5" />
+                        {t('Kode QRIS merchant ditampilkan setelah diunggah pada CMS Website.')}
+                      </div>
+                    )}
+                    {ec.qrisCatatan && <p className="text-2xs text-slate-600">{ec.qrisCatatan}</p>}
+                    <div>
+                      <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                        {t('Nomor Referensi / ID Transaksi QRIS (Opsional)')}
+                      </label>
+                      <input
+                        maxLength={160}
+                        value={referensiPembayaran}
+                        onChange={(e) => setReferensiPembayaran(e.target.value)}
+                        placeholder="Isi kode referensi pembayaran QRIS bila sudah membayar"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {ec.catatanCheckout && (
+                <p className="text-2xs text-slate-500 leading-relaxed">{ec.catatanCheckout}</p>
+              )}
+            </form>
+          )}
+
+          {step === 'success' && pesananBerhasil && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3">
+                <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
+                <div className="text-xs text-emerald-950">
+                  <p className="font-bold text-sm">{t('Pesanan Anda Berhasil Dicatat')}</p>
+                  <p className="mt-1">
+                    {t('Nomor Pesanan')}: <span className="font-mono font-bold">{pesananBerhasil.nomorPesanan}</span>
+                  </p>
+                  <p className="mt-0.5 text-emerald-800">
+                    Status: <strong>{pesananBerhasil.status}</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5 text-xs">
+                <h3 className="font-bold text-slate-900">{t('Ringkasan Pembayaran & Pengiriman')}</h3>
+                <div className="flex justify-between text-slate-600">
+                  <span>{t('Metode Pembayaran')}</span>
+                  <span className="font-semibold text-slate-900">
+                    {pesananBerhasil.metodePembayaran === 'transfer_bank' ? 'Transfer Bank' : 'QRIS'}
+                  </span>
+                </div>
+                {pesananBerhasil.rekeningTujuan && (
+                  <div className="rounded-xl bg-slate-50 p-2.5 text-2xs text-slate-700">
+                    Transfer ke <strong>{pesananBerhasil.rekeningTujuan.namaBank}</strong> ·{' '}
+                    <span className="font-mono font-bold">{pesananBerhasil.rekeningTujuan.nomorRekening}</span> a.n.{' '}
+                    {pesananBerhasil.rekeningTujuan.atasNama}
+                  </div>
+                )}
+                <div className="flex justify-between text-slate-600">
+                  <span>{t('Pengiriman')}</span>
+                  <span className="font-semibold text-slate-900 text-right">
+                    {pesananBerhasil.pengiriman.namaOpsi}
+                    {pesananBerhasil.pengiriman.tipe === 'manual' ? ' (Manual)' : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-900 text-sm">
+                  <span>{t('Total Pembayaran')}</span>
+                  <span className="tabular-nums text-[var(--brand)]">{formatRupiah(pesananBerhasil.totalIdr)}</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer Drawer */}
+        <div className="border-t border-slate-200 bg-slate-50 px-5 py-4">
+          {step === 'cart' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-600">{t('Subtotal Produk')}</span>
+                <span className="text-base font-bold text-slate-900 tabular-nums">
+                  {formatRupiah(subtotalProduk)}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={cart.items.length === 0 || !semuaPunyaHarga}
+                onClick={() => setStep('checkout')}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[var(--brand)] px-5 py-2.5 text-xs font-bold text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] disabled:opacity-50 cursor-pointer"
+              >
+                {t('Lanjut ke Pembayaran (Checkout)')}
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              {cart.items.length > 0 && !semuaPunyaHarga && (
+                <p className="text-2xs text-amber-700 text-center">
+                  {t('Sebagian item belum memiliki harga jual nominal. Silakan periksa item keranjang.')}
+                </p>
+              )}
+            </div>
+          )}
+
+          {step === 'checkout' && (
+            <div className="space-y-3">
+              <div className="space-y-1 text-xs">
+                <div className="flex justify-between text-slate-600">
+                  <span>{t('Subtotal Produk')}</span>
+                  <span className="tabular-nums">{formatRupiah(subtotalProduk)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>{t('Ongkos Kirim')}</span>
+                  <span className="tabular-nums">
+                    {tipePengiriman === 'manual'
+                      ? t('Manual (Konfirmasi Ongkir)')
+                      : biayaPengiriman === 0
+                        ? t('Gratis')
+                        : formatRupiah(biayaPengiriman)}
+                  </span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
+                  <span>{t('Total Pembayaran')}</span>
+                  <span className="tabular-nums text-[var(--brand)]">{formatRupiah(totalBayar)}</span>
+                </div>
+              </div>
+              <button
+                type="submit"
+                form="form-checkout-toko"
+                disabled={pratinjau || submitBusy}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[var(--brand)] px-5 py-2.5 text-xs font-bold text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] disabled:opacity-50 cursor-pointer"
+              >
+                {submitBusy ? t('Memproses pesanan…') : t('Buat Pesanan & Bayar')}
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {step === 'success' && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full rounded-full bg-[var(--brand)] px-5 py-2.5 text-xs font-bold text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] cursor-pointer"
+            >
+              {t('Lanjut Belanja')}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Panel ringkas kompatibel bila dirender inline. */
 export function CommerceCartPanel({
-  products, cart
+  products: _products,
+  cart,
+  onOpenDrawer
 }: {
   products: ProdukWebsite[];
   cart: ReturnType<typeof useCommerceCart>;
+  onOpenDrawer?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const bahasa = useWebsiteLanguage();
   const t = (text: string) => translateWebsiteUi(text, bahasa);
+  if (cart.items.length === 0 && cart.readable && !cart.error) return null;
   return (
-    <div className="mt-6 rounded-2xl border border-blue-200 bg-white p-4">
-      <button type="button" onClick={() => {
-        if (!open) void cart.refresh();
-        setOpen((value) => !value);
-      }}
-        className="rounded-lg bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-white">
-        {t('Keranjang belanja')} ({cart.items.reduce((total, item) => total + item.quantity, 0)})
-      </button>
-      {cart.error && <p role="alert" className="mt-2 text-xs text-rose-700">{t(cart.error)}</p>}
-      {!cart.readable && cart.error && (
-        <button type="button" className="mt-2 text-xs font-semibold text-rose-700 underline"
-          onClick={() => {
-            if (window.confirm(t('Kosongkan data keranjang pada perangkat ini?'))) cart.kosongkanRusak();
-          }}>
-          {t('Kosongkan data keranjang')}
+    <div className="mb-4 rounded-2xl border border-blue-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5 text-xs">
+        <ShoppingCart className="h-4 w-4 text-[var(--brand)]" />
+        <span className="font-bold text-slate-900">
+          {t('Keranjang belanja')} ({cart.totalUnit} {t('item')})
+        </span>
+        {cart.quote && (
+          <span className="font-bold text-[var(--brand)] tabular-nums">
+            · {formatRupiah(cart.quote.subtotalIdr)}
+          </span>
+        )}
+      </div>
+      {onOpenDrawer && (
+        <button
+          type="button"
+          onClick={onOpenDrawer}
+          className="rounded-full bg-[var(--brand)] px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
+        >
+          {t('Lihat Keranjang & Checkout')}
         </button>
-      )}
-      {open && (
-        <div className="mt-3 space-y-3">
-          <p className="text-xs text-slate-600">{t('Keranjang ini tidak mereservasi stok. Checkout belum tersedia.')}</p>
-          {cart.items.length === 0 && <p className="text-xs text-slate-600">{t('Keranjang belanja kosong.')}</p>}
-          {cart.items.map((item) => {
-            const product = products.find((candidate) => candidate.id === item.productId);
-            const variant = product?.varianSku?.find((candidate) => candidate.id === item.variantId);
-            const line = cart.quote?.items.find((candidate) =>
-              candidate.productId === item.productId && candidate.variantId === item.variantId);
-            return (
-              <div key={JSON.stringify([item.productId, item.variantId])}
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 p-3 text-xs">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{product?.nama ?? item.productId}</p>
-                  <p className="text-slate-500">{variant?.kodeSKU ?? item.variantId}</p>
-                  {line && <p>{formatRupiah(line.priceIdr)} × {line.quantity} = {formatRupiah(line.lineTotalIdr)}</p>}
-                </div>
-                <button type="button" disabled={cart.busy || item.quantity <= 1}
-                  aria-label={t('Kurangi jumlah')} className="rounded border px-2 py-1 disabled:opacity-50"
-                  onClick={() => void cart.ubah(cart.items.map((row) => row === item ? { ...row, quantity: row.quantity - 1 } : row))}>−</button>
-                <span>{item.quantity}</span>
-                <button type="button" disabled={cart.busy}
-                  aria-label={t('Tambah jumlah')} className="rounded border px-2 py-1 disabled:opacity-50"
-                  onClick={() => void cart.ubah(cart.items.map((row) => row === item ? { ...row, quantity: row.quantity + 1 } : row))}>+</button>
-                <button type="button" disabled={cart.busy}
-                  className="rounded border px-2 py-1 disabled:opacity-50"
-                  onClick={() => void cart.ubah(cart.items.filter((row) => row !== item), true)}>{t('Hapus')}</button>
-              </div>
-            );
-          })}
-          <p className="text-xs font-semibold">
-            {t('Subtotal')}: {cart.quote ? formatRupiah(cart.quote.subtotalIdr) : t('Belum tervalidasi')}
-          </p>
-          {cart.items.length > 0 && !cart.quote && (
-            <button type="button" disabled={cart.busy} onClick={() => void cart.refresh()}
-              className="text-xs font-semibold text-[var(--brand)] underline disabled:opacity-50">
-              {t('Perbarui subtotal')}
-            </button>
-          )}
-          {cart.quote && <p className="text-xs text-slate-500">{t('Harga dan stok dapat berubah setelah validasi.')}</p>}
-          <p className="text-xs text-slate-500">{t('Kupon belum tersedia.')}</p>
-        </div>
       )}
     </div>
   );

@@ -21,6 +21,8 @@ import {
   Scissors,
   Search,
   Shield,
+  ShoppingBag,
+  ShoppingCart,
   SlidersHorizontal,
   Stethoscope,
   ThermometerSnowflake,
@@ -30,7 +32,9 @@ import {
 import { HalamanWebsite, KonfigurasiSitus, ProdukWebsite, VarianSkuProduk } from '../../../../types';
 import {
   cocokKategoriProduk,
+  ecommerceEfektif,
   fotoProdukSitus,
+  hargaProdukEcommerce,
   punyaDataOperasionalLokal,
   selesaikanGambar,
   slugifyWebsite,
@@ -77,6 +81,8 @@ export interface PropsKatalogProduk {
   onUbahJumlahRfq?: (produkId: string, jumlah: number) => void;
   onHapusRfq?: (produkId: string) => void;
   onAjukanPenawaranLangsung?: (produk: ProdukWebsite, jumlah?: number) => void;
+  cart?: ReturnType<typeof useCommerceCart>;
+  onOpenCartDrawer?: (step?: 'cart' | 'checkout') => void;
 }
 
 type FilterKetersediaan = 'semua' | 'stok_tersedia' | 'nie_aktif' | 'harga_tercantum';
@@ -298,14 +304,18 @@ export function SeksiProdukPublik({
   onTambahRfq,
   onUbahJumlahRfq,
   onHapusRfq,
-  onAjukanPenawaranLangsung
+  onAjukanPenawaranLangsung,
+  cart: cartProp,
+  onOpenCartDrawer
 }: PropsKatalogProduk) {
   const bahasa = useWebsiteLanguage();
   const t = (text: string) => translateWebsiteUi(text, bahasa);
+  const ecommerceAktif = ecommerceEfektif(cfg).aktif;
   const { produk: semua, galatToko, proyeksiToko } = useProdukKatalogPublik(cfg, cfgAsli, bahasa, pratinjau);
   const [cartPernahTampil, setCartPernahTampil] = useState(false);
-  const tampilkanCart = proyeksiToko || galatToko || cartPernahTampil;
-  const cart = useCommerceCart(tampilkanCart);
+  const tampilkanCart = ecommerceAktif || proyeksiToko || galatToko || cartPernahTampil;
+  const localCart = useCommerceCart(!cartProp && tampilkanCart);
+  const cart = cartProp ?? localCart;
   useEffect(() => {
     if (proyeksiToko || galatToko) setCartPernahTampil(true);
   }, [proyeksiToko, galatToko]);
@@ -470,6 +480,15 @@ export function SeksiProdukPublik({
   if (!cfg.produk.isActive || (semua.length === 0 && !tampilkanCart)) return null;
 
   const tanganiTambahRfq = (produk: ProdukWebsite, jumlah = 1) => {
+    if (ecommerceAktif) {
+      if ((produk.varianSku?.length ?? 0) > 1 && !produk.varianId) {
+        setProdukDetail(produk);
+        return;
+      }
+      const variantId = produk.varianId ?? produk.varianSku?.[0]?.id ?? '';
+      cart.tambah(produk.id.split('::')[0], variantId, Math.max(1, jumlah));
+      return;
+    }
     if ((produk.varianSku?.length ?? 0) > 0 && !produk.varianId) {
       setProdukDetail(produk);
       return;
@@ -482,6 +501,16 @@ export function SeksiProdukPublik({
   };
 
   const tanganiPenawaranLangsung = (produk: ProdukWebsite, jumlah = 1) => {
+    if (ecommerceAktif) {
+      if ((produk.varianSku?.length ?? 0) > 1 && !produk.varianId) {
+        setProdukDetail(produk);
+        return;
+      }
+      const variantId = produk.varianId ?? produk.varianSku?.[0]?.id ?? '';
+      cart.tambah(produk.id.split('::')[0], variantId, Math.max(1, jumlah));
+      onOpenCartDrawer?.('checkout');
+      return;
+    }
     if (onAjukanPenawaranLangsung) {
       onAjukanPenawaranLangsung(produk, jumlah);
     } else {
@@ -489,6 +518,9 @@ export function SeksiProdukPublik({
       ke('kontak');
     }
   };
+
+  const jumlahDiKeranjang = (produkId: string) =>
+    cart.items.filter((i) => i.productId === produkId).reduce((s, i) => s + i.quantity, 0);
 
   return (
     <section className="bg-slate-50 border-b border-slate-200" id="katalog-produk-publik">
@@ -503,7 +535,7 @@ export function SeksiProdukPublik({
             {t('Stok katalog berasal dari publikasi CMS dan dapat berubah; konfirmasi kepada tim penjualan.')}
           </p>
         )}
-        {tampilkanCart && <CommerceCartPanel products={semua} cart={cart} />}
+        {tampilkanCart && <CommerceCartPanel products={semua} cart={cart} onOpenDrawer={() => onOpenCartDrawer?.('cart')} />}
         {/* Kepala Seksi */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-3xl">
@@ -887,27 +919,52 @@ export function SeksiProdukPublik({
                             >
                               {t('Detail')}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => tanganiTambahRfq(p, 1)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                diRfq
-                                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
-                                  : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)]'
-                              }`}
-                            >
-                              {diRfq ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5" />
-                                  RFQ ({diRfq.jumlah})
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="w-3.5 h-3.5" />
-                                  RFQ
-                                </>
-                              )}
-                            </button>
+                            {ecommerceAktif ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => tanganiTambahRfq(p, 1)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                    jumlahDiKeranjang(p.id) > 0
+                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                                      : 'border border-[var(--brand)] text-[var(--brand)] bg-white hover:bg-[color-mix(in_srgb,var(--brand)_8%,white)]'
+                                  }`}
+                                >
+                                  <ShoppingCart className="w-3.5 h-3.5" />
+                                  {jumlahDiKeranjang(p.id) > 0 ? `+ Keranjang (${jumlahDiKeranjang(p.id)})` : '+ Keranjang'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => tanganiPenawaranLangsung(p, 1)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-xs font-semibold transition-colors cursor-pointer"
+                                >
+                                  <ShoppingBag className="w-3.5 h-3.5" />
+                                  {t('Beli')}
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => tanganiTambahRfq(p, 1)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                  diRfq
+                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                                    : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)]'
+                                }`}
+                              >
+                                {diRfq ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    RFQ ({diRfq.jumlah})
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    RFQ
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1015,34 +1072,61 @@ export function SeksiProdukPublik({
                     </dl>
 
                     <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setProdukDetail(p)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-                      >
-                        {t('Spesifikasi')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => tanganiTambahRfq(p, 1)}
-                        className={`flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                          diRfq
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
-                            : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] border border-[var(--brand)]'
-                        }`}
-                      >
-                        {diRfq ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            Di RFQ ({diRfq.jumlah})
-                          </>
-                        ) : (
-                          <>
-                            <Plus className="w-3.5 h-3.5" />
-                            {t('Tambah RFQ')}
-                          </>
-                        )}
-                      </button>
+                      {ecommerceAktif ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => tanganiTambahRfq(p, 1)}
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                              jumlahDiKeranjang(p.id) > 0
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                                : 'border border-[var(--brand)] bg-white text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_8%,white)]'
+                            }`}
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5" />
+                            {jumlahDiKeranjang(p.id) > 0 ? `+ Keranjang (${jumlahDiKeranjang(p.id)})` : '+ Keranjang'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => tanganiPenawaranLangsung(p, 1)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-semibold transition-colors cursor-pointer border border-[var(--brand)]"
+                          >
+                            <ShoppingBag className="w-3.5 h-3.5" />
+                            {t('Beli Langsung')}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setProdukDetail(p)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                          >
+                            {t('Spesifikasi')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => tanganiTambahRfq(p, 1)}
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                              diRfq
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                                : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] border border-[var(--brand)]'
+                            }`}
+                          >
+                            {diRfq ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                Di RFQ ({diRfq.jumlah})
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="w-3.5 h-3.5" />
+                                {t('Tambah RFQ')}
+                              </>
+                            )}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -1091,8 +1175,52 @@ export function SeksiProdukPublik({
           </div>
         )}
 
-        {/* Bar Ringkasan Daftar Permintaan Penawaran (RFQ) */}
-        {daftarRfq.length > 0 && (
+        {/* Bar Ringkasan Keranjang Belanja (Shopee/Tokopedia Style) */}
+        {ecommerceAktif && cart.items.length > 0 && (
+          <div className="mt-6 sticky bottom-4 z-30">
+            <div className="bg-slate-900 text-white rounded-2xl border border-slate-700 shadow-lg p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="w-9 h-9 rounded-xl bg-[var(--brand)] text-white flex items-center justify-center font-bold text-xs tabular-nums shrink-0">
+                    {cart.totalUnit}
+                  </span>
+                  <div>
+                    <p className="text-xs sm:text-sm font-bold text-white">
+                      {t('Keranjang Belanja')} ·{' '}
+                      <span className="tabular-nums text-[color-mix(in_srgb,var(--brand)_65%,white)]">
+                        {cart.items.length} {t('produk')} ({cart.totalUnit} {t('unit')})
+                      </span>
+                    </p>
+                    <p className="text-2xs text-slate-300">
+                      {t('Lanjutkan ke checkout untuk memilih opsi pengiriman dan metode pembayaran (Transfer Bank / QRIS).')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => onOpenCartDrawer?.('cart')}
+                    className="whitespace-nowrap px-3 py-2 rounded-full border border-slate-600 hover:bg-slate-800 text-xs font-semibold text-slate-200 cursor-pointer"
+                  >
+                    {t('Lihat Keranjang')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCartDrawer?.('checkout')}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap px-4 py-2 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_75%,black)] text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    {t('Checkout Sekarang')}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Bar Ringkasan Daftar Permintaan Penawaran (RFQ) — hanya jika e-commerce nonaktif */}
+        {!ecommerceAktif && daftarRfq.length > 0 && (
           <div className="mt-6 sticky bottom-4 z-30">
             <div className="bg-slate-900 text-white rounded-2xl border border-slate-700 shadow-lg p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1194,11 +1322,19 @@ export function SeksiProdukPublik({
           <ModalDetailProduk
             produk={produkSegar}
             cfg={cfg}
+            ecommerceAktif={ecommerceAktif}
             jumlahRfqSaatIni={petaRfq.get(produkSegar.id)?.jumlah}
-            onTambahKeranjang={proyeksiToko && cart.readable && !cart.busy
+            onTambahKeranjang={ecommerceAktif && cart.readable && !cart.busy
               ? (productId, variantId, jumlah) => {
                   cart.tambah(productId, variantId, jumlah);
                   setProdukDetail(null);
+                }
+              : undefined}
+            onBeliLangsung={ecommerceAktif && cart.readable && !cart.busy
+              ? (productId, variantId, jumlah) => {
+                  cart.tambah(productId, variantId, jumlah);
+                  setProdukDetail(null);
+                  onOpenCartDrawer?.('checkout');
                 }
               : undefined}
             onTutup={() => setProdukDetail(null)}
@@ -1219,16 +1355,20 @@ export function SeksiProdukPublik({
 function ModalDetailProduk({
   produk,
   cfg,
+  ecommerceAktif = true,
   jumlahRfqSaatIni,
   onTambahKeranjang,
+  onBeliLangsung,
   onTutup,
   onTambahRfq,
   onAjukanLangsung
 }: {
   produk: ProdukWebsite;
   cfg: KonfigurasiSitus;
+  ecommerceAktif?: boolean;
   jumlahRfqSaatIni?: number;
   onTambahKeranjang?: (productId: string, variantId: string, jumlah: number) => void;
+  onBeliLangsung?: (productId: string, variantId: string, jumlah: number) => void;
   onTutup: () => void;
   onTambahRfq: (produk: ProdukWebsite, jumlah: number) => void;
   onAjukanLangsung: (produk: ProdukWebsite, jumlah: number) => void;
@@ -1514,38 +1654,58 @@ function ModalDetailProduk({
               </div>
 
               <div className="mt-3 flex flex-wrap gap-2.5">
-                {onTambahKeranjang && hargaJualItem(varianAktif ?? produk) !== undefined && (
-                  <button type="button"
-                    onClick={() => onTambahKeranjang(produk.id, varianId, jumlah)}
-                    className="flex-1 rounded-full border border-[var(--brand)] px-4 py-2.5 text-xs font-bold text-[var(--brand)]">
-                    {t('Tambah ke keranjang belanja')}
-                  </button>
+                {ecommerceAktif ? (
+                  <>
+                    {onTambahKeranjang && (
+                      <button
+                        type="button"
+                        onClick={() => onTambahKeranjang(produk.id, varianId, Math.max(1, jumlah))}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full border border-[var(--brand)] text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <ShoppingCart className="w-4 h-4" />
+                        {t('Tambah ke Keranjang')}
+                      </button>
+                    )}
+                    {onBeliLangsung && (
+                      <button
+                        type="button"
+                        onClick={() => onBeliLangsung(produk.id, varianId, Math.max(1, jumlah))}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <ShoppingBag className="w-4 h-4" />
+                        {t('Beli Langsung')}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={simpanKeDaftar}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full border border-[var(--brand)] text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      {ditambahkan ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          {t('Tersimpan di Daftar RFQ')}
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-4 h-4" />
+                          {t('Masukkan ke Daftar RFQ')}
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAjukanLangsung(produkTerpilih, Math.max(1, jumlah))}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Handshake className="w-4 h-4" />
+                      {t('Ajukan Penawaran Sekarang')}
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={simpanKeDaftar}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full border border-[var(--brand)] text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {ditambahkan ? (
-                    <>
-                      <Check className="w-4 h-4" />
-                      {t('Tersimpan di Daftar RFQ')}
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-4 h-4" />
-                      {t('Masukkan ke Daftar RFQ')}
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAjukanLangsung(produkTerpilih, Math.max(1, jumlah))}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-4 py-2.5 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <Handshake className="w-4 h-4" />
-                  {t('Ajukan Penawaran Sekarang')}
-                </button>
               </div>
             </div>
           </div>
