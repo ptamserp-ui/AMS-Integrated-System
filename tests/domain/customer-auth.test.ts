@@ -7,6 +7,11 @@ import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomerError, ServerCustomerStore, type CustomerIdentity } from '../../server/customerStore';
 import { createCustomerRouter, CUSTOMER_COOKIE } from '../../server/customerRoutes';
+import {
+  DEFAULT_CUSTOMER_PRIVACY_VERSION,
+  renderPrivacyPolicyHtml,
+  renderTermsOfServiceHtml
+} from '../../server/customerLegalPages';
 import { createCustomerErpRouter, type B2BCustomerReference } from '../../server/customerErpRoutes';
 import type { CustomerIdentityService, CustomerIdentityState } from '../../server/customerAuth';
 import type { CustomerPortalStatus } from '../../src/types/customerPortal';
@@ -763,5 +768,19 @@ describe('customer HTTP authentication: isolated identity service, real disk and
     expect((await register()).status).toBe(429);
     for (let i = 0; i < 20; i++) expect((await request('/api/customer/auth/sesi', { idToken: 'bad' })).status).toBe(401);
     expect((await request('/api/customer/auth/sesi', { idToken: 'bad' })).status).toBe(429);
+  });
+
+  it('allows customer login using registered email in the username field and renders legal pages', async () => {
+    expect((await register()).status).toBe(201);
+    const byEmail = await request('/api/customer/auth/masuk', { username: identity.email.toUpperCase(), password: 'BenarSekali123!' });
+    expect(byEmail.status).toBe(200);
+    expect(byEmail.body.account).toMatchObject({ username: 'customer.uji', email: identity.email });
+
+    const privacyHtml = renderPrivacyPolicyHtml();
+    const termsHtml = renderTermsOfServiceHtml();
+    expect(privacyHtml).toContain('Kebijakan Privasi Pelanggan');
+    expect(privacyHtml).toContain(DEFAULT_CUSTOMER_PRIVACY_VERSION);
+    expect(termsHtml).toContain('Syarat &amp; Ketentuan Layanan');
+    expect(termsHtml).toContain(DEFAULT_CUSTOMER_PRIVACY_VERSION);
   });
 });

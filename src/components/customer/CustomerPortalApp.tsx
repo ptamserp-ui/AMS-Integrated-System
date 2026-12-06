@@ -211,6 +211,18 @@ export default function CustomerPortalApp() {
     return getCustomerFirebase(status);
   };
   const actionSettings = () => ({ url: `${window.location.origin}/akun/masuk` });
+  const kirimEmailVerifikasi = async (user: NonNullable<ReturnType<typeof firebase>['currentUser']>) => {
+    try {
+      await sendEmailVerification(user, actionSettings());
+    } catch (e) {
+      const code = e && typeof e === 'object' && 'code' in e ? String(e.code) : '';
+      if (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri') {
+        await sendEmailVerification(user);
+        return;
+      }
+      throw e;
+    }
+  };
   const exchange = async () => {
     const auth = firebase();
     const user = auth.currentUser;
@@ -305,8 +317,8 @@ export default function CustomerPortalApp() {
         }
         if (user.emailVerified) { await exchange(); return; }
         go('verifikasi');
-        await sendEmailVerification(user, actionSettings());
-        setNotice('Pendaftaran tersimpan. Buka email verifikasi, lalu masuk kembali.');
+        await kirimEmailVerifikasi(user);
+        setNotice(`Pendaftaran tersimpan. Email verifikasi telah dikirim ke ${user.email ?? email.trim()}. Buka tautan pada email (periksa juga folder Spam), lalu klik "Saya sudah verifikasi" atau masuk kembali.`);
         return;
       }
       try {
@@ -1000,8 +1012,8 @@ export default function CustomerPortalApp() {
                   <button disabled={busy} className={secondaryClass} onClick={() => void run(async () => {
                     const user = firebase().currentUser;
                     if (!user) { go('masuk'); setNotice('Masuk kembali sebelum mengirim ulang verifikasi.'); return; }
-                    await sendEmailVerification(user, actionSettings());
-                    setNotice('Email verifikasi telah dikirim ulang.');
+                    await kirimEmailVerifikasi(user);
+                    setNotice(`Email verifikasi telah dikirim ulang ke ${user.email ?? 'email terdaftar'}.`);
                   })}>Kirim ulang email verifikasi</button>
                   <button disabled={busy} className={secondaryClass} onClick={() => go('masuk')}>Kembali ke masuk</button>
                 </div>
@@ -1027,7 +1039,7 @@ export default function CustomerPortalApp() {
                     setUsernameHint({ ok: check.available, pesan: check.pesan });
                   })}>Cek ketersediaan username</button>}
                 </>}
-                {actualPage === 'masuk' && field('Username', username, setUsername, { required: true, maxLength: 64, autoComplete: 'username' })}
+                {actualPage === 'masuk' && field('Username atau Email', username, setUsername, { required: true, maxLength: 160, autoComplete: 'username' })}
                 {actualPage !== 'masuk' && field('Email', email, setEmail, { type: 'email', required: true, maxLength: 254, autoComplete: 'email', readOnly: actualPage === 'daftar' && Boolean(googleEmail) })}
                 {actualPage === 'daftar' && <p className="-mt-2 text-xs text-slate-500">{googleEmail ? 'Email dari akun Google Anda. Selanjutnya Anda dapat masuk dengan Google atau username.' : 'Email dipakai untuk verifikasi dan pemulihan kata sandi, bukan untuk masuk.'}</p>}
                 {actualPage !== 'lupa-sandi' && !(actualPage === 'daftar' && googleEmail) && field('Kata sandi', password, setPassword, { type: 'password', required: actualPage !== 'daftar' || registrationIdentity !== email.trim().toLowerCase(), maxLength: 128, autoComplete: actualPage === 'daftar' ? 'new-password' : 'current-password' })}

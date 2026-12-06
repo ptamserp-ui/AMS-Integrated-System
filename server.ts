@@ -55,6 +55,11 @@ import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
 import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
 import { createCustomerRouter, requireCustomerOrigin, sessionToken as customerSessionToken } from './server/customerRoutes';
+import {
+  DEFAULT_CUSTOMER_PRIVACY_VERSION,
+  renderPrivacyPolicyHtml,
+  renderTermsOfServiceHtml
+} from './server/customerLegalPages';
 import { createCommerceCatalogRouter, PostgresCatalogProjection, SnapshotCatalogProjection } from './server/commerceCatalog';
 import { CartValidationError } from './server/commerceCart';
 import { buatPesananEcommerce, KUNCI_PESANAN_WEBSITE, perbaruiPesananEcommerce } from './server/commerceOrders';
@@ -1007,9 +1012,16 @@ async function startServer() {
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error(`${name} harus URL HTTPS atau path situs.`);
     return url.href;
   };
-  const privacyUrl = customerStore ? customerPolicyUrl('CUSTOMER_PRIVACY_URL') : null;
-  const termsUrl = customerStore ? customerPolicyUrl('CUSTOMER_TERMS_URL') : null;
-  const privacyVersion = process.env.CUSTOMER_PRIVACY_VERSION?.trim() || null;
+  const privacyUrl = customerStore ? (customerPolicyUrl('CUSTOMER_PRIVACY_URL') ?? '/kebijakan-privasi') : null;
+  const termsUrl = customerStore ? (customerPolicyUrl('CUSTOMER_TERMS_URL') ?? '/syarat-layanan') : null;
+  const privacyVersion = customerStore ? (process.env.CUSTOMER_PRIVACY_VERSION?.trim() || DEFAULT_CUSTOMER_PRIVACY_VERSION) : null;
+
+  app.get('/kebijakan-privasi', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=300').type('html').send(renderPrivacyPolicyHtml(privacyVersion ?? DEFAULT_CUSTOMER_PRIVACY_VERSION));
+  });
+  app.get('/syarat-layanan', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=300').type('html').send(renderTermsOfServiceHtml(privacyVersion ?? DEFAULT_CUSTOMER_PRIVACY_VERSION));
+  });
   const customerStatus = (): CustomerPortalStatus => {
     const cfg = customerStore ? readFirebaseClientConfig() : null;
     const authAvailable = Boolean(customerStore && cfg && customerIdentity.available() &&

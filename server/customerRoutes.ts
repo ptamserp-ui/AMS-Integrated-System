@@ -209,7 +209,7 @@ export function createCustomerRouter(options: {
     if (!options.status().authAvailable || !identity.available()) throw new CustomerError(503, 'IDENTITY_UNAVAILABLE', 'Konfigurasi autentikasi customer belum siap.');
     const body = fields(req.body, ['username', 'password']);
     if (typeof body.username !== 'string' || typeof body.password !== 'string' || !body.password ||
-        body.username.length > 64 || body.password.length > 128) throw new CustomerError(400, 'INVALID_CREDENTIALS', 'Username dan kata sandi wajib diisi.');
+        body.username.length > 254 || body.password.length > 128) throw new CustomerError(400, 'INVALID_CREDENTIALS', 'Username atau email dan kata sandi wajib diisi.');
     const username = normalizeCustomerUsername(body.username);
     const now = Date.now();
     for (const [key, entry] of usernameFailures) if (entry.reset <= now) usernameFailures.delete(key);

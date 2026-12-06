@@ -460,8 +460,11 @@ export class ServerCustomerStore {
 
   /** Server-only lookup used to sign in by username; never return the email to the client. */
   loginEmailForUsername(rawUsername: string): string | null {
-    const username = normalizeCustomerUsername(rawUsername);
-    const customer = this.data.customers.find((c) => c.username === username && !c.developerUserId);
+    const identifier = rawUsername.trim().toLowerCase();
+    if (!identifier) return null;
+    const customer = this.data.customers.find(
+      (c) => !c.developerUserId && (c.username === identifier || c.email === identifier)
+    );
     return customer && customer.status !== 'ditangguhkan' ? customer.email : null;
   }
 

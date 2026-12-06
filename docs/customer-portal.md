@@ -31,6 +31,7 @@ Produksi tetap **NO-GO** sampai temuan P0 di [evaluasi staging](./evaluasi-stagi
 - [x] ✅ **Paket tema biru ter-deploy — Linux staging, 24 November 2026:** `ce6174e` aktif, `/akun` HTTP 200 dan CSS publik memuat token biru `#2a6199`; health Firebase connected/ready diverifikasi. Alur portal terautentikasi dan seluruh halaman belum diuji di staging; Tahap 4–6 tetap terbuka.
 - [x] ✅ **Penyelarasan status dokumentasi — lokal, 25 November 2026:** penanda historis dan status rilis `32aee94` diperjelas dengan acuan [evaluasi staging](./evaluasi-staging.md); tidak ada perubahan desain atau verifikasi login/pesanan baru. Tahap 4–6 tetap terbuka.
 - [x] ✅ **Pemeriksaan status publik portal — Linux staging, 1 Desember 2026:** GET `/api/customer/status` menghasilkan `enabled=true`, `authAvailable=true`, `registrationAvailable=false` dan belum ada versi privasi. Health menunjukkan store portal file dan identitas Firebase. Pemeriksaan baca-saja, bukan bukti login, registrasi atau pesanan; Tahap 4–6 dan aktivasi produksi tetap belum selesai.
+- [x] ✅ **Aktivasi registrasi pelanggan & halaman kebijakan bawaan — lokal Windows/Node 26, 6 Desember 2026:** rute `/kebijakan-privasi` dan `/syarat-layanan` (`server/customerLegalPages.ts`) menjadi fallback bawaan bersama versi `2026-12-v1` (dapat ditimpa lewat `.env`) agar `registrationAvailable=true` otomatis saat portal dan Firebase Auth aktif. Login menerima username atau email; pengiriman verifikasi email fallback otomatis bila `continueUrl` ditolak. `npm run lint`, `npm run build` dan 4 file tes (`customer-auth`, `customer-database`, `customer-firebase-config`, `website-http`) lulus 66 tes. Belum di-deploy atau diuji live dengan Firebase Console; Tahap 4–6 tetap terbuka.
 - [x] ✅ **Integrasi Customer Dashboard dengan E-Commerce Website & CMS — lokal Windows/Node 26, 6 Desember 2026:** `/akun` terhubung ke pesanan pembelian langsung (`GET /api/customer/store-orders`, konfirmasi diterima, pembatalan, timeline pelacakan transaksi), wishlist (`GET/POST/DELETE /api/customer/wishlist`), ulasan & rating 1–5 bintang (`GET/POST/DELETE /api/customer/reviews`), dan panduan metode pembayaran Transfer Bank & QRIS. Laci checkout website (`/web`) mengisi otomatis profil & alamat utama saat customer masuk dan menautkan `customerId` ke transaksi. CMS Website (`Modul E-Commerce`) menyediakan tautan langsung ke `/akun` dan tab ulasan pelanggan. `npm run lint`, `npm run build`, dan 4 file tes (`commerce-checkout`, `customer-auth`, `customer-database`, `website-public-snapshot`) lulus 68 tes. Belum di-deploy atau diuji dengan akun Firebase nyata di staging; Tahap 4–6 tetap terbuka.
 - [x] ✅ **Audit integrasi e-commerce — lokal Windows, 5 Desember 2026:** kode katalog, keranjang dan permintaan penawaran portal serta API dan store diperiksa sebagai masukan rancangan e-commerce. Laporan sesi memisahkan usulan checkout berbayar dari alur B2B yang ada; belum ada perubahan desain yang disetujui, implementasi baru atau pengujian staging. Tahap 4–6 tetap terbuka.
 
@@ -391,6 +392,12 @@ Tidak ada resource atau aksi RBAC baru. `tautkan` hanya menerima master `sales_p
 - [ ] Tutup P0-02 (pemeriksaan versi dasar sinkronisasi) sebelum konversi Sales Order portal dipakai oleh pengguna nyata.
 
 ## 8. Riwayat
+
+### 6 Desember 2026 — aktivasi registrasi pelanggan & halaman kebijakan bawaan
+
+- Pemeriksaan `/api/customer/status` pada VPS Linux staging menunjukkan `enabled=true`, `authAvailable=true`, namun `registrationAvailable=false` karena `CUSTOMER_PRIVACY_URL`, `CUSTOMER_TERMS_URL`, dan `CUSTOMER_PRIVACY_VERSION` belum terisi.
+- Ditambahkan halaman HTML resmi bawaan `/kebijakan-privasi` dan `/syarat-layanan` (`server/customerLegalPages.ts`) dengan versi bawaan `2026-12-v1` (tetap dapat ditimpa lewat `.env`).
+- Login pelanggan diperluas agar menerima username maupun alamat email terdaftar, dan pengiriman email verifikasi Firebase dilengkapi fallback otomatis jika `continueUrl` ditolak.
 
 ### 6 Desember 2026 — integrasi Customer Dashboard dengan e-commerce website & CMS
 
