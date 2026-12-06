@@ -12,10 +12,12 @@ import {
   Search,
   ShoppingBag,
   SlidersHorizontal,
+  Star,
   Truck,
   User
 } from 'lucide-react';
 import type { PesananEcommerceWebsite } from '../../../types';
+import type { CustomerReview } from '../../../types/customerPortal';
 import { authFetch } from '../../../utils/autentikasi';
 import { formatRupiah } from '../../../utils/payroll';
 import { Badge, Modal, Stat, inputClass, labelClass, tombolPrimer, tombolSekunder, type Tone } from '../../ui';
@@ -70,6 +72,8 @@ export default function EcommerceDashboard({
   onBukaPengaturan?: () => void;
 }) {
   const [orders, setOrders] = useState<PesananEcommerceWebsite[]>([]);
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [subModul, setSubModul] = useState<'transaksi' | 'ulasan'>('transaksi');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sukses, setSukses] = useState('');
@@ -95,10 +99,17 @@ export default function EcommerceDashboard({
     setLoading(true);
     setError('');
     try {
-      const res = await authFetch('/api/store/orders', { cache: 'no-store' });
-      const body = (await res.json().catch(() => null)) as { orders?: PesananEcommerceWebsite[]; pesan?: string } | null;
-      if (!res.ok) throw new Error(body?.pesan || 'Gagal memuat transaksi e-commerce.');
+      const [resOrders, resReviews] = await Promise.all([
+        authFetch('/api/store/orders', { cache: 'no-store' }),
+        authFetch('/api/store/reviews', { cache: 'no-store' })
+      ]);
+      const body = (await resOrders.json().catch(() => null)) as { orders?: PesananEcommerceWebsite[]; pesan?: string } | null;
+      if (!resOrders.ok) throw new Error(body?.pesan || 'Gagal memuat transaksi e-commerce.');
       setOrders(Array.isArray(body?.orders) ? body.orders : []);
+      if (resReviews.ok) {
+        const revBody = (await resReviews.json().catch(() => null)) as { reviews?: CustomerReview[] } | null;
+        setReviews(Array.isArray(revBody?.reviews) ? revBody.reviews : []);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data e-commerce.');
     } finally {
@@ -283,6 +294,15 @@ export default function EcommerceDashboard({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <a
+            href="/akun"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`inline-flex items-center gap-1.5 ${tombolSekunder}`}
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Dashboard Pelanggan (/akun)
+          </a>
           {onBukaPengaturan && (
             <button type="button" onClick={onBukaPengaturan} className={`inline-flex items-center gap-1.5 ${tombolSekunder}`}>
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -298,6 +318,33 @@ export default function EcommerceDashboard({
             Segarkan
           </button>
         </div>
+      </div>
+
+      {/* Sub-Navigasi Modul E-Commerce */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSubModul('transaksi')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+            subModul === 'transaksi'
+              ? 'border-slate-900 bg-slate-900 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Transaksi &amp; Pengiriman ({orders.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubModul('ulasan')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold border transition-colors cursor-pointer ${
+            subModul === 'ulasan'
+              ? 'border-slate-900 bg-slate-900 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Star className="w-3.5 h-3.5" />
+          Ulasan &amp; Rating Pelanggan ({reviews.length})
+        </button>
       </div>
 
       {/* KPI Ringkas Toko */}
@@ -342,6 +389,29 @@ export default function EcommerceDashboard({
       )}
 
       {/* Panel Daftar Transaksi ala Shopee Seller Center */}
+      {subModul === 'ulasan' ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+          <h4 className="text-sm font-bold text-slate-900">Ulasan &amp; Rating Produk dari Pelanggan</h4>
+          {reviews.length === 0 ? (
+            <p className="text-xs text-slate-500 py-6 text-center">Belum ada ulasan produk dari pelanggan.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {reviews.map((rev) => (
+                <div key={rev.id} className="rounded-xl border border-slate-200 p-3.5 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900">{rev.produkNama}</span>
+                    <span className="text-amber-500 font-bold">{'★'.repeat(rev.rating)}{'☆'.repeat(5 - rev.rating)}</span>
+                  </div>
+                  <p className="text-slate-700">{rev.komentar}</p>
+                  <p className="text-2xs text-slate-400">
+                    {rev.customerNama} · {new Date(rev.updatedAt).toLocaleString('id-ID')}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
         {/* Strip Tab Status */}
         <div className="flex items-center gap-1 border-b border-slate-200 px-4 pt-2 overflow-x-auto bg-slate-50/60">
@@ -540,6 +610,7 @@ export default function EcommerceDashboard({
           )}
         </div>
       </div>
+      )}
 
       {/* Modal Detail & Pengaturan Transaksi */}
       {detailOrder && (

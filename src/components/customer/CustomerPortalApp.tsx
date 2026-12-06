@@ -4,11 +4,13 @@ import {
   signInWithEmailAndPassword, signInWithPopup, signOut
 } from 'firebase/auth';
 import {
-  ArrowLeft, Bell, Building2, CheckCircle2, CircleUserRound, ClipboardList, KeyRound, LogOut, Mail,
-  Minus, PackageSearch, Pencil, Plus, Search, ShieldCheck, ShoppingBag, Trash2, X
+  ArrowLeft, Bell, Building2, CheckCircle2, CircleUserRound, ClipboardList, CreditCard, Heart, KeyRound, LogOut, Mail,
+  Minus, PackageSearch, Pencil, Plus, QrCode, Search, ShieldCheck, ShoppingBag, Star, Trash2, Truck, X
 } from 'lucide-react';
 import { customerApi, CustomerApiError } from '../../services/customerPortal';
 import { customerFirebaseMessage, getCustomerFirebase } from '../../services/customerFirebase';
+import { formatRupiah } from '../../utils/payroll';
+import type { PesananEcommerceWebsite } from '../../types';
 import {
   CUSTOMER_ORDER_NOTE_MAX,
   customerProfileError,
@@ -20,15 +22,17 @@ import {
   type CustomerNotification,
   type CustomerOrder,
   type CustomerOrderStatus,
-  type CustomerPortalStatus
+  type CustomerPortalStatus,
+  type CustomerReview,
+  type CustomerWishlistItem
 } from '../../types/customerPortal';
 
 type Page =
   | 'masuk' | 'daftar' | 'lupa-sandi' | 'verifikasi' | 'ringkasan' | 'profil'
-  | 'katalog' | 'keranjang' | 'pesanan' | 'alamat' | 'notifikasi';
+  | 'katalog' | 'keranjang' | 'pesanan' | 'wishlist' | 'ulasan' | 'pembayaran' | 'alamat' | 'notifikasi';
 const pages: Page[] = [
   'masuk', 'daftar', 'lupa-sandi', 'verifikasi', 'ringkasan', 'profil',
-  'katalog', 'keranjang', 'pesanan', 'alamat', 'notifikasi'
+  'katalog', 'keranjang', 'pesanan', 'wishlist', 'ulasan', 'pembayaran', 'alamat', 'notifikasi'
 ];
 const initialPage = (): Page => {
   const part = window.location.pathname.replace(/^\/akun\/?/, '');
@@ -75,6 +79,12 @@ export default function CustomerPortalApp() {
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [storeOrders, setStoreOrders] = useState<PesananEcommerceWebsite[]>([]);
+  const [selectedStoreOrder, setSelectedStoreOrder] = useState<PesananEcommerceWebsite | null>(null);
+  const [storeOrderTab, setStoreOrderTab] = useState<'semua' | PesananEcommerceWebsite['status']>('semua');
+  const [wishlist, setWishlist] = useState<CustomerWishlistItem[]>([]);
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [reviewForm, setReviewForm] = useState<{ orderId: string; produkId: string; produkNama: string; rating: number; komentar: string } | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<CustomerOrder | null>(null);
   const [checkoutAddressId, setCheckoutAddressId] = useState('');
   const [checkoutNote, setCheckoutNote] = useState('');
@@ -115,6 +125,11 @@ export default function CustomerPortalApp() {
     setAddresses([]);
     setNotifications([]);
     setOrders([]);
+    setStoreOrders([]);
+    setSelectedStoreOrder(null);
+    setWishlist([]);
+    setReviews([]);
+    setReviewForm(null);
     setSelectedOrder(null);
     setCheckoutAddressId('');
     setCheckoutNote('');
@@ -130,8 +145,11 @@ export default function CustomerPortalApp() {
   useEffect(() => { heading.current?.focus(); }, [page, loading]);
 
   const loadWorkspace = async (isActive: () => boolean = () => true) => {
-    const [catalogData, cartData, addressData, notificationData, orderData] = await Promise.all([
-      customerApi.catalog(), customerApi.cart(), customerApi.addresses(), customerApi.notifications(), customerApi.orders()
+    const [catalogData, cartData, addressData, notificationData, orderData, storeOrderData, wishlistData, reviewData] = await Promise.all([
+      customerApi.catalog(), customerApi.cart(), customerApi.addresses(), customerApi.notifications(), customerApi.orders(),
+      customerApi.storeOrders().catch(() => ({ items: [] as PesananEcommerceWebsite[] })),
+      customerApi.wishlist().catch(() => ({ items: [] as CustomerWishlistItem[] })),
+      customerApi.reviews().catch(() => ({ items: [] as CustomerReview[] }))
     ]);
     if (!isActive()) return;
     setCatalog(catalogData.items);
@@ -140,6 +158,9 @@ export default function CustomerPortalApp() {
     setAddresses(addressData.items);
     setNotifications(notificationData.items);
     setOrders(orderData.items);
+    setStoreOrders(storeOrderData.items);
+    setWishlist(wishlistData.items);
+    setReviews(reviewData.items);
   };
   useEffect(() => {
     setCheckoutAddressId((current) => current && addresses.some((a) => a.id === current)
@@ -410,16 +431,17 @@ export default function CustomerPortalApp() {
       <input className={inputClass} value={value} onChange={(e) => setter(e.target.value)} disabled={busy} {...options} />
     </label>
   );
-  const actualPage = account ? (['profil', 'katalog', 'keranjang', 'pesanan', 'alamat', 'notifikasi'].includes(page) ? page : 'ringkasan') :
+  const actualPage = account ? (['profil', 'katalog', 'keranjang', 'pesanan', 'wishlist', 'ulasan', 'pembayaran', 'alamat', 'notifikasi'].includes(page) ? page : 'ringkasan') :
     (['daftar', 'lupa-sandi', 'verifikasi'].includes(page) ? page : 'masuk');
   const unreadCount = notifications.filter((item) => !item.dibaca).length;
   const canOrder = Boolean(account && (account.aksesDeveloper || account.status === 'aktif'));
   const openOrders = orders.filter((order) => order.status === 'menunggu-penawaran').length;
   const title = loading ? 'Memuat akun' : !status?.enabled ? 'Customer Portal' : {
     masuk: 'Masuk ke akun customer', daftar: 'Daftar akun customer', 'lupa-sandi': 'Lupa kata sandi',
-    verifikasi: 'Verifikasi email Anda', ringkasan: 'Selamat datang kembali', profil: 'Profil & keamanan akun',
-    katalog: 'Katalog produk', keranjang: 'Keranjang permintaan', pesanan: 'Pesanan saya', alamat: 'Alamat pengiriman',
-    notifikasi: 'Notifikasi'
+    verifikasi: 'Verifikasi email Anda', ringkasan: 'Dashboard Pelanggan', profil: 'Profil & keamanan akun',
+    katalog: 'Katalog produk', keranjang: 'Keranjang belanja', pesanan: 'Pesanan saya',
+    wishlist: 'Wishlist & Produk Favorit', ulasan: 'Ulasan Saya', pembayaran: 'Metode Pembayaran',
+    alamat: 'Alamat pengiriman', notifikasi: 'Notifikasi'
   }[actualPage];
   useEffect(() => { document.title = `${title} | Remedi-AMS`; }, [title]);
 
@@ -437,12 +459,15 @@ export default function CustomerPortalApp() {
         {account && <aside className="mb-6 md:mb-0">
           <nav aria-label="Navigasi customer" className="flex flex-wrap gap-2 md:flex-col">
             <button className={secondaryClass} onClick={() => go('ringkasan')} aria-current={actualPage === 'ringkasan' ? 'page' : undefined}>Ringkasan akun</button>
-            <button className={secondaryClass} onClick={() => go('profil')} aria-current={actualPage === 'profil' ? 'page' : undefined}>Profil & keamanan</button>
+            <button className={secondaryClass} onClick={() => { setSelectedOrder(null); setSelectedStoreOrder(null); go('pesanan'); }} aria-current={actualPage === 'pesanan' ? 'page' : undefined}>Pesanan saya <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs">{storeOrders.length + orders.length}</span></button>
             <button className={secondaryClass} onClick={() => go('katalog')} aria-current={actualPage === 'katalog' ? 'page' : undefined}>Katalog produk</button>
             <button className={secondaryClass} onClick={() => go('keranjang')} aria-current={actualPage === 'keranjang' ? 'page' : undefined}>Keranjang <span className="ml-1 rounded-full bg-teal-100 px-2 py-0.5 text-xs">{cart.items.length}</span></button>
-            <button className={secondaryClass} onClick={() => { setSelectedOrder(null); go('pesanan'); }} aria-current={actualPage === 'pesanan' ? 'page' : undefined}>Pesanan saya</button>
+            <button className={secondaryClass} onClick={() => go('wishlist')} aria-current={actualPage === 'wishlist' ? 'page' : undefined}>Wishlist <span className="ml-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-700">{wishlist.length}</span></button>
+            <button className={secondaryClass} onClick={() => go('ulasan')} aria-current={actualPage === 'ulasan' ? 'page' : undefined}>Ulasan saya ({reviews.length})</button>
             <button className={secondaryClass} onClick={() => go('alamat')} aria-current={actualPage === 'alamat' ? 'page' : undefined}>Alamat pengiriman</button>
+            <button className={secondaryClass} onClick={() => go('pembayaran')} aria-current={actualPage === 'pembayaran' ? 'page' : undefined}>Metode pembayaran</button>
             <button className={secondaryClass} onClick={() => go('notifikasi')} aria-current={actualPage === 'notifikasi' ? 'page' : undefined}>Notifikasi{unreadCount > 0 && <span className="ml-1 rounded-full bg-teal-700 px-2 py-0.5 text-xs text-white">{unreadCount}</span>}</button>
+            <button className={secondaryClass} onClick={() => go('profil')} aria-current={actualPage === 'profil' ? 'page' : undefined}>Profil & keamanan</button>
             {account.aksesDeveloper
               ? <a href="/" className={`${secondaryClass} inline-flex items-center justify-center gap-2`}><ArrowLeft className="h-4 w-4" /> Kembali ke ERP</a>
               : <button disabled={busy} className={`${secondaryClass} inline-flex items-center justify-center gap-2`} onClick={() => logout()}><LogOut className="h-4 w-4" /> Keluar</button>}
@@ -475,11 +500,20 @@ export default function CustomerPortalApp() {
                     : 'Akun menunggu verifikasi bisnis. Tim kami perlu menautkan akun Anda ke data pelanggan B2B sebelum pemesanan dapat digunakan.'}
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Baris keranjang</p><p className="mt-1 text-2xl font-bold">{cart.items.length}</p></div>
-                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Menunggu penawaran</p><p className="mt-1 text-2xl font-bold">{openOrders}</p></div>
-                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Total pesanan</p><p className="mt-1 text-2xl font-bold">{orders.length}</p></div>
-                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Notifikasi belum dibaca</p><p className="mt-1 text-2xl font-bold">{unreadCount}</p></div>
+                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Pesanan Langsung (Toko)</p><p className="mt-1 text-2xl font-bold">{storeOrders.length}</p></div>
+                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Menunggu Bayar / Verifikasi</p><p className="mt-1 text-2xl font-bold">{storeOrders.filter((o) => o.status === 'Menunggu Pembayaran' || o.status === 'Menunggu Verifikasi Pembayaran').length}</p></div>
+                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Sedang Dikirim</p><p className="mt-1 text-2xl font-bold">{storeOrders.filter((o) => o.status === 'Dikirim').length}</p></div>
+                  <div className="rounded-xl border border-slate-200 p-4"><p className="text-xs text-slate-500">Wishlist &amp; Ulasan</p><p className="mt-1 text-2xl font-bold">{wishlist.length} / {reviews.length}</p></div>
                 </div>
+                {storeOrders.length > 0 && <div className="space-y-2">
+                  <h2 className="font-semibold">Pesanan E-Commerce Terbaru</h2>
+                  {storeOrders.slice(0, 3).map((ord) => (
+                    <button key={ord.id} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-left hover:bg-slate-50" onClick={() => { setSelectedStoreOrder(ord); go('pesanan'); }}>
+                      <span><span className="font-semibold font-mono">{ord.nomorPesanan}</span><span className="block text-xs text-slate-500">{formatTanggal(ord.createdAt)} · {ord.items.length} produk · {formatRupiah(ord.totalIdr)}</span></span>
+                      <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800">{ord.status}</span>
+                    </button>
+                  ))}
+                </div>}
                 {orders.length > 0 && <div className="space-y-2">
                   <h2 className="font-semibold">Pesanan terbaru</h2>
                   {orders.slice(0, 3).map((order) => (
@@ -592,8 +626,97 @@ export default function CustomerPortalApp() {
                 ))}
               </div>
             ) : account && actualPage === 'pesanan' ? (
-              <div className="mt-6 space-y-4">
-                {selectedOrder ? (
+              <div className="mt-6 space-y-5">
+                {selectedStoreOrder ? (
+                  <div className="space-y-4">
+                    <button className={`${secondaryClass} inline-flex items-center gap-2`} onClick={() => setSelectedStoreOrder(null)}>
+                      <ArrowLeft className="h-4 w-4" /> Kembali ke daftar pesanan
+                    </button>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-lg font-bold font-mono">{selectedStoreOrder.nomorPesanan}</h2>
+                        <p className="text-sm text-slate-500">Dibuat {formatTanggal(selectedStoreOrder.createdAt)}</p>
+                      </div>
+                      <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-900">
+                        {selectedStoreOrder.status}
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                          <tr><th className="p-3">Produk</th><th className="p-3 text-right">Qty</th><th className="p-3 text-right">Subtotal</th></tr>
+                        </thead>
+                        <tbody>
+                          {selectedStoreOrder.items.map((it) => (
+                            <tr key={`${it.productId}-${it.variantId}`} className="border-t border-slate-200">
+                              <td className="p-3">
+                                <p className="font-semibold">{it.nama}</p>
+                                <p className="text-xs text-slate-500 font-mono">{it.sku} · {formatRupiah(it.hargaIdr)}</p>
+                                {selectedStoreOrder.status === 'Selesai' && (
+                                  <button type="button" className="mt-1 text-xs font-semibold text-teal-700 hover:underline"
+                                    onClick={() => {
+                                      setReviewForm({ orderId: selectedStoreOrder.id, produkId: it.productId, produkNama: it.nama, rating: 5, komentar: '' });
+                                      go('ulasan');
+                                    }}>
+                                    ★ Beri Ulasan Produk
+                                  </button>
+                                )}
+                              </td>
+                              <td className="p-3 text-right">{it.quantity} {it.satuan}</td>
+                              <td className="p-3 text-right font-semibold">{formatRupiah(it.lineTotalIdr)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="rounded-xl border border-slate-200 p-4 text-sm space-y-1">
+                        <p className="font-semibold flex items-center gap-1.5"><Truck className="h-4 w-4 text-teal-700" /> Pengiriman</p>
+                        <p className="text-slate-700 font-medium">{selectedStoreOrder.pengiriman.namaOpsi} {selectedStoreOrder.pengiriman.tipe === 'manual' ? '(Manual)' : ''}</p>
+                        {selectedStoreOrder.pengiriman.nomorResi && <p className="font-mono text-xs text-slate-800">No. Resi: <strong>{selectedStoreOrder.pengiriman.nomorResi}</strong></p>}
+                        <p className="text-xs text-slate-600">{selectedStoreOrder.pembeli.alamat}, {selectedStoreOrder.pembeli.kota}, {selectedStoreOrder.pembeli.provinsi}</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 p-4 text-sm space-y-1">
+                        <p className="font-semibold flex items-center gap-1.5"><CreditCard className="h-4 w-4 text-teal-700" /> Pembayaran &amp; Total</p>
+                        <p className="text-xs text-slate-600">Metode: <strong>{selectedStoreOrder.metodePembayaran === 'transfer_bank' ? 'Transfer Bank' : 'QRIS'}</strong> ({selectedStoreOrder.statusPembayaran ?? 'Belum Dibayar'})</p>
+                        <p className="text-xs text-slate-600">Subtotal: {formatRupiah(selectedStoreOrder.subtotalIdr)} · Ongkir: {formatRupiah(selectedStoreOrder.biayaPengirimanIdr)}</p>
+                        <p className="text-base font-bold text-teal-800">Total: {formatRupiah(selectedStoreOrder.totalIdr)}</p>
+                      </div>
+                    </div>
+                    {selectedStoreOrder.riwayat && selectedStoreOrder.riwayat.length > 0 && (
+                      <div>
+                        <h3 className="font-semibold text-sm">Timeline Pelacakan Transaksi</h3>
+                        <ol className="mt-2 space-y-2 border-l-2 border-teal-200 pl-4">
+                          {selectedStoreOrder.riwayat.map((ev, idx) => (
+                            <li key={`${ev.waktu}-${idx}`} className="text-sm">
+                              <p className="font-medium text-slate-900">{ev.status} <span className="text-xs text-slate-500">({ev.aktor})</span></p>
+                              <p className="text-xs text-slate-500">{formatTanggal(ev.waktu)}</p>
+                              {ev.catatan && <p className="text-xs text-slate-600 mt-0.5">{ev.catatan}</p>}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4">
+                      {selectedStoreOrder.status === 'Dikirim' && (
+                        <button type="button" disabled={busy} className={primaryClass} onClick={() => void run(async () => {
+                          const res = await customerApi.confirmStoreOrderReceived(selectedStoreOrder.id);
+                          setStoreOrders((prev) => prev.map((o) => o.id === res.order.id ? res.order : o));
+                          setSelectedStoreOrder(res.order);
+                          setNotice('Pesanan dikonfirmasi diterima dan selesai.');
+                        })}>Konfirmasi Pesanan Diterima</button>
+                      )}
+                      {['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran'].includes(selectedStoreOrder.status) && (
+                        <button type="button" disabled={busy} className={`${secondaryClass} text-rose-700`} onClick={() => void run(async () => {
+                          const res = await customerApi.cancelStoreOrder(selectedStoreOrder.id, 'Dibatalkan oleh pelanggan');
+                          setStoreOrders((prev) => prev.map((o) => o.id === res.order.id ? res.order : o));
+                          setSelectedStoreOrder(res.order);
+                          setNotice('Pesanan berhasil dibatalkan.');
+                        })}>Batalkan Pesanan</button>
+                      )}
+                    </div>
+                  </div>
+                ) : selectedOrder ? (
                   <div className="space-y-5">
                     <button className={`${secondaryClass} inline-flex items-center gap-2`} onClick={() => setSelectedOrder(null)}><ArrowLeft className="h-4 w-4" /> Semua pesanan</button>
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -632,19 +755,64 @@ export default function CustomerPortalApp() {
                       </div>
                     )}
                   </div>
-                ) : orders.length === 0 ? (
-                  <div className="rounded-xl border border-slate-200 p-8 text-center">
-                    <ClipboardList className="mx-auto mb-3 h-8 w-8 text-slate-300" />
-                    <p className="text-sm text-slate-600">Belum ada pesanan. Tambahkan produk ke keranjang lalu ajukan permintaan penawaran.</p>
-                    <button className={`${primaryClass} mt-4`} onClick={() => go('katalog')}>Lihat katalog</button>
+                ) : (
+                  <div className="space-y-6">
+                    {/* Pesanan Langsung (E-Commerce) ala Shopee */}
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="font-bold text-base">Pesanan Pembelian Langsung ({storeOrders.length})</h2>
+                        <a href="/web/?halaman=produk" className="text-xs font-semibold text-teal-700 hover:underline">+ Belanja Lagi</a>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
+                        {(['semua', 'Menunggu Pembayaran', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan'] as const).map((tab) => (
+                          <button key={tab} type="button" onClick={() => setStoreOrderTab(tab)}
+                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                              storeOrderTab === tab ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}>
+                            {tab === 'semua' ? 'Semua' : tab === 'Menunggu Pembayaran' ? 'Belum Bayar' : tab}
+                          </button>
+                        ))}
+                      </div>
+                      {storeOrders.filter((o) => storeOrderTab === 'semua' || o.status === storeOrderTab).length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+                          Belum ada pesanan langsung pada kategori ini.
+                        </p>
+                      ) : (
+                        <div className="space-y-3">
+                          {storeOrders
+                            .filter((o) => storeOrderTab === 'semua' || o.status === storeOrderTab)
+                            .map((ord) => (
+                              <div key={ord.id} className="rounded-xl border border-slate-200 p-4 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-mono font-bold text-sm">{ord.nomorPesanan}</span>
+                                  <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800">{ord.status}</span>
+                                </div>
+                                <p className="text-xs text-slate-500">{formatTanggal(ord.createdAt)} · {ord.items.map((i) => `${i.nama} (${i.quantity})`).join(', ')}</p>
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                  <span className="text-sm font-bold text-slate-900">{formatRupiah(ord.totalIdr)}</span>
+                                  <button type="button" className={secondaryClass} onClick={() => setSelectedStoreOrder(ord)}>Detail &amp; Lacak</button>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Permintaan Penawaran B2B */}
+                    {orders.length > 0 && (
+                      <div className="space-y-3 border-t border-slate-200 pt-5">
+                        <h2 className="font-bold text-base">Permintaan Penawaran B2B ({orders.length})</h2>
+                        {orders.map((order) => (
+                          <button key={order.id} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4 text-left hover:bg-slate-50" onClick={() => bukaPesanan(order.id)}>
+                            <span className="min-w-0"><span className="font-semibold">{order.nomor}</span>{order.uji && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">uji</span>}
+                              <span className="block text-xs text-slate-500">{formatTanggal(order.createdAt)} · {order.baris.length} produk · {order.baris.reduce((sum, line) => sum + line.jumlah, 0)} unit</span></span>
+                            <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${orderStatusLabel[order.status].className}`}>{orderStatusLabel[order.status].label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                ) : orders.map((order) => (
-                  <button key={order.id} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4 text-left hover:bg-slate-50" onClick={() => bukaPesanan(order.id)}>
-                    <span className="min-w-0"><span className="font-semibold">{order.nomor}</span>{order.uji && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 text-xs text-indigo-800">uji</span>}
-                      <span className="block text-xs text-slate-500">{formatTanggal(order.createdAt)} · {order.baris.length} produk · {order.baris.reduce((sum, line) => sum + line.jumlah, 0)} unit</span></span>
-                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${orderStatusLabel[order.status].className}`}>{orderStatusLabel[order.status].label}</span>
-                  </button>
-                ))}
+                )}
               </div>
             ) : account && actualPage === 'alamat' ? (
               <div className="mt-6 space-y-5">
@@ -679,6 +847,106 @@ export default function CustomerPortalApp() {
                     {editingAddressId && <button type="button" disabled={busy} className={secondaryClass} onClick={resetFormAlamat}>Batal</button>}
                   </div>
                 </form>
+              </div>
+            ) : account && actualPage === 'wishlist' ? (
+              <div className="mt-6 space-y-4">
+                {wishlist.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                    <Heart className="mx-auto mb-3 h-8 w-8 text-slate-300" /> Belum ada produk favorit.
+                    <div className="mt-4"><button className={primaryClass} onClick={() => go('katalog')}>Jelajahi Katalog</button></div>
+                  </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {wishlist.map((w) => (
+                      <div key={`${w.produkId}-${w.varianId}`} className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between gap-3">
+                        <div>
+                          <p className="font-bold text-slate-900">{w.nama}</p>
+                          {w.hargaIdr !== undefined && <p className="text-sm font-semibold text-teal-700 mt-1">{formatRupiah(w.hargaIdr)}</p>}
+                          <p className="text-xs text-slate-400 mt-1">Ditambahkan {formatTanggal(w.addedAt)}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <a href="/web/?halaman=produk" className={`${primaryClass} flex-1 text-center text-xs`}>Beli di Website</a>
+                          <button type="button" disabled={busy} className={secondaryClass} onClick={() => void run(async () => {
+                            const res = await customerApi.removeWishlist(w.produkId, w.varianId);
+                            setWishlist(res.items);
+                            setNotice('Dihapus dari wishlist.');
+                          })}><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : account && actualPage === 'ulasan' ? (
+              <div className="mt-6 space-y-5">
+                {reviewForm && (
+                  <form className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-3" onSubmit={(e) => {
+                    e.preventDefault();
+                    void run(async () => {
+                      const { review } = await customerApi.saveReview(reviewForm);
+                      setReviews((prev) => [review, ...prev.filter((r) => r.id !== review.id)]);
+                      setReviewForm(null);
+                      setNotice('Ulasan produk berhasil disimpan.');
+                    });
+                  }}>
+                    <p className="font-bold text-sm">Beri Ulasan: {reviewForm.produkNama}</p>
+                    <div className="flex items-center gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button key={star} type="button" onClick={() => setReviewForm({ ...reviewForm, rating: star })}
+                          className={`text-xl cursor-pointer ${star <= reviewForm.rating ? 'text-amber-500' : 'text-slate-300'}`}>★</button>
+                      ))}
+                    </div>
+                    <textarea required maxLength={1000} rows={3} className={inputClass} value={reviewForm.komentar}
+                      onChange={(e) => setReviewForm({ ...reviewForm, komentar: e.target.value })} placeholder="Tulis pengalaman penggunaan produk..." />
+                    <div className="flex gap-2">
+                      <button type="submit" disabled={busy} className={primaryClass}>Simpan Ulasan</button>
+                      <button type="button" className={secondaryClass} onClick={() => setReviewForm(null)}>Batal</button>
+                    </div>
+                  </form>
+                )}
+                {reviews.length === 0 ? (
+                  <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+                    <Star className="mx-auto mb-3 h-8 w-8 text-slate-300" /> Belum ada ulasan. Anda dapat memberi ulasan pada pesanan yang berstatus <strong>Selesai</strong>.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {reviews.map((r) => (
+                      <div key={r.id} className="rounded-xl border border-slate-200 p-4 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold">{r.produkNama}</p>
+                          <span className="text-amber-500 font-bold">{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</span>
+                        </div>
+                        <p className="text-sm text-slate-700">{r.komentar}</p>
+                        <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+                          <span>Diperbarui {formatTanggal(r.updatedAt)}</span>
+                          <div className="flex gap-2">
+                            <button type="button" className="text-teal-700 font-semibold hover:underline"
+                              onClick={() => setReviewForm({ orderId: r.orderId, produkId: r.produkId, produkNama: r.produkNama, rating: r.rating, komentar: r.komentar })}>Ubah</button>
+                            <button type="button" className="text-rose-700 font-semibold hover:underline"
+                              onClick={() => void run(async () => {
+                                await customerApi.deleteReview(r.id);
+                                setReviews((prev) => prev.filter((x) => x.id !== r.id));
+                              })}>Hapus</button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : account && actualPage === 'pembayaran' ? (
+              <div className="mt-6 space-y-4 text-sm text-slate-700">
+                <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                  <p className="font-bold text-slate-900 flex items-center gap-2"><Building2 className="h-4 w-4 text-teal-700" /> Transfer Bank</p>
+                  <p className="text-slate-600">Pilih metode Transfer Bank saat checkout di website untuk melihat daftar rekening tujuan resmi perusahaan dan memasukkan nomor referensi transfer.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+                  <p className="font-bold text-slate-900 flex items-center gap-2"><QrCode className="h-4 w-4 text-teal-700" /> QRIS</p>
+                  <p className="text-slate-600">Pembayaran QRIS tersedia langsung saat checkout. Pindai kode QRIS resmi merchant lalu catat kode referensi transaksi Anda.</p>
+                </div>
+                <a href="/web/?halaman=produk" className={`${primaryClass} inline-flex items-center gap-2`}>
+                  <CreditCard className="h-4 w-4" /> Belanja &amp; Bayar di Website
+                </a>
               </div>
             ) : account && actualPage === 'notifikasi' ? (
               <div className="mt-6 space-y-3">

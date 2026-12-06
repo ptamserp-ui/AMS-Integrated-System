@@ -132,6 +132,28 @@ export interface CustomerNotification {
   createdAt: string;
 }
 
+export interface CustomerWishlistItem {
+  produkId: string;
+  varianId: string;
+  nama: string;
+  hargaIdr?: number;
+  imageUrl?: string;
+  addedAt: string;
+}
+
+export interface CustomerReview {
+  id: string;
+  customerId: string;
+  customerNama: string;
+  orderId: string;
+  produkId: string;
+  produkNama: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  komentar: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export const CUSTOMER_ORDER_NOTE_MAX = 1000;
 
 /** Free text: printable characters plus line breaks and tabs. */

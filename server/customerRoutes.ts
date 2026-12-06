@@ -4,6 +4,7 @@ import type {
   CustomerPortalStatus,
   CustomerProfileInput
 } from '../src/types/customerPortal';
+import type { PesananEcommerceWebsite } from '../src/types';
 import { customerProfileError, customerUsernameError, normalizeCustomerUsername } from '../src/types/customerPortal';
 import { CustomerError, ServerCustomerStore } from './customerStore';
 import type { CustomerIdentityService, CustomerIdentityState } from './customerAuth';
@@ -36,7 +37,7 @@ export function requireCustomerOrigin(origin?: string) {
   };
 }
 
-const sessionToken = (req: Request): string => {
+export const sessionToken = (req: Request): string => {
   const cookie = req.headers.cookie?.split(';').map((s) => s.trim()).find((s) => s.startsWith(`${CUSTOMER_COOKIE}=`));
   return cookie?.slice(CUSTOMER_COOKIE.length + 1) ?? '';
 };
@@ -137,12 +138,19 @@ function rateLimit(max: number, windowMs: number, keyOf: (req: Request) => strin
   };
 }
 
+export interface CustomerStoreOrdersBridge {
+  listForCustomer: (customerId: string, email: string) => PesananEcommerceWebsite[];
+  confirmReceived: (customerId: string, email: string, orderId: string, actor: string) => Promise<PesananEcommerceWebsite>;
+  cancelOrder: (customerId: string, email: string, orderId: string, alasan: string, actor: string) => Promise<PesananEcommerceWebsite>;
+}
+
 export function createCustomerRouter(options: {
   store: ServerCustomerStore | null;
   identity: CustomerIdentityService;
   status: () => CustomerPortalStatus;
   origin?: string;
   catalog?: () => unknown;
+  storeOrders?: CustomerStoreOrdersBridge;
 }) {
   const router = express.Router();
   const { store, identity, origin } = options;
@@ -390,6 +398,85 @@ export function createCustomerRouter(options: {
     const body = fields(req.body, ['alasan']);
     res.json({ order: store!.cancelOrderByCustomer(req.customerAuth!.account.id, req.params.id, body.alasan) });
   }));
+
+  router.get('/store-orders', (req, res) => {
+    const items = options.storeOrders
+      ? options.storeOrders.listForCustomer(req.customerAuth!.account.id, req.customerAuth!.account.email)
+      : [];
+    res.json({ items });
+  });
+  router.post('/store-orders/:id/terima', handle(async (req, res) => {
+    if (!options.storeOrders) throw new CustomerError(503, 'STORE_UNAVAILABLE', 'Layanan pesanan toko belum tersedia.');
+    fields(req.body, []);
+    const order = await options.storeOrders.confirmReceived(
+      req.customerAuth!.account.id,
+      req.customerAuth!.account.email,
+      req.params.id,
+      req.customerAuth!.account.nama
+    );
+    res.json({ order });
+  }));
+  router.post('/store-orders/:id/batal', handle(async (req, res) => {
+    if (!options.storeOrders) throw new CustomerError(503, 'STORE_UNAVAILABLE', 'Layanan pesanan toko belum tersedia.');
+    const body = fields(req.body, ['alasan']);
+    const alasan = typeof body.alasan === 'string' && body.alasan.trim() ? body.alasan.trim().slice(0, 240) : 'Dibatalkan oleh pelanggan';
+    const order = await options.storeOrders.cancelOrder(
+      req.customerAuth!.account.id,
+      req.customerAuth!.account.email,
+      req.params.id,
+      alasan,
+      req.customerAuth!.account.nama
+    );
+    res.json({ order });
+  }));
+
+  router.get('/wishlist', (req, res) => {
+    res.json({ items: store!.getWishlist(req.customerAuth!.account.id) });
+  });
+  router.post('/wishlist', handle((req, res) => {
+    const body = fields(req.body, ['produkId', 'varianId', 'nama', 'hargaIdr', 'imageUrl']);
+    const result = store!.toggleWishlist(req.customerAuth!.account.id, {
+      produkId: String(body.produkId ?? ''),
+      varianId: String(body.varianId ?? ''),
+      nama: String(body.nama ?? ''),
+      hargaIdr: typeof body.hargaIdr === 'number' ? body.hargaIdr : undefined,
+      imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : undefined
+    });
+    res.json(result);
+  }));
+  router.delete('/wishlist/:produkId', handle((req, res) => {
+    const varianId = typeof req.query.varianId === 'string' ? req.query.varianId : '';
+    res.json({ items: store!.removeWishlist(req.customerAuth!.account.id, req.params.produkId, varianId) });
+  }));
+
+  router.get('/reviews', (req, res) => {
+    res.json({ items: store!.listReviews(req.customerAuth!.account.id) });
+  });
+  router.post('/reviews', handle((req, res) => {
+    const body = fields(req.body, ['orderId', 'produkId', 'produkNama', 'rating', 'komentar']);
+    if (options.storeOrders) {
+      const owned = options.storeOrders
+        .listForCustomer(req.customerAuth!.account.id, req.customerAuth!.account.email)
+        .find((o) => o.id === body.orderId && o.status === 'Selesai');
+      if (!owned) {
+        throw new CustomerError(403, 'ORDER_NOT_COMPLETED', 'Ulasan hanya dapat diberikan untuk pesanan yang sudah selesai.');
+      }
+    }
+    const review = store!.saveReview(req.customerAuth!.account.id, req.customerAuth!.account.nama, {
+      orderId: String(body.orderId ?? ''),
+      produkId: String(body.produkId ?? ''),
+      produkNama: String(body.produkNama ?? ''),
+      rating: Number(body.rating),
+      komentar: String(body.komentar ?? '')
+    });
+    res.status(201).json({ review });
+  }));
+  router.delete('/reviews/:id', handle((req, res) => {
+    const ok = store!.deleteReview(req.customerAuth!.account.id, req.params.id);
+    if (!ok) throw new CustomerError(404, 'NOT_FOUND', 'Ulasan tidak ditemukan.');
+    res.json({ ok: true });
+  }));
+
   router.patch('/profil', handle((req, res) => {
     const input = profile(fields(req.body, ['nama', 'telepon', 'perusahaan']));
     res.json({ account: store!.updateProfile(req.customerAuth!.account.id, input) });

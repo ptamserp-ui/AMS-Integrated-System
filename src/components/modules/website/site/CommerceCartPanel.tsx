@@ -36,6 +36,8 @@ import {
   type CommerceCartItem,
   type CommerceQuote
 } from '../../../../services/commerceCart';
+import { customerApi } from '../../../../services/customerPortal';
+import type { CustomerAccount } from '../../../../types/customerPortal';
 import { translateWebsiteUi, useWebsiteLanguage } from './WebsiteLanguage';
 
 export function useCommerceCart(enabled: boolean) {
@@ -272,6 +274,7 @@ export function CommerceCartDrawer({
   const [checkoutError, setCheckoutError] = useState('');
   const [pesananBerhasil, setPesananBerhasil] = useState<PesananEcommerceWebsite | null>(null);
   const [copiedBankId, setCopiedBankId] = useState<string | null>(null);
+  const [customerAccount, setCustomerAccount] = useState<CustomerAccount | null>(null);
   const requestIdRef = useRef<string>(buatUuidV4());
 
   useEffect(() => {
@@ -279,8 +282,39 @@ export function CommerceCartDrawer({
       setStep(initialStep);
       setCheckoutError('');
       setPesananBerhasil(null);
+      if (!pratinjau) {
+        void customerApi.me().then(async ({ account }) => {
+          setCustomerAccount(account);
+          setPembeli((prev) => ({
+            ...prev,
+            nama: prev.nama || account.nama || '',
+            instansi: prev.instansi || account.perusahaan || '',
+            telepon: prev.telepon || account.telepon || '',
+            email: prev.email || account.email || ''
+          }));
+          try {
+            const { items: addrs } = await customerApi.addresses();
+            const utama = addrs.find((a) => a.isUtama) ?? addrs[0];
+            if (utama) {
+              setPembeli((prev) => ({
+                ...prev,
+                nama: prev.nama || utama.penerima,
+                telepon: prev.telepon || utama.telepon,
+                alamat: prev.alamat || utama.alamat,
+                kota: prev.kota || utama.kota,
+                provinsi: prev.provinsi || utama.provinsi,
+                kodePos: prev.kodePos || utama.kodePos
+              }));
+            }
+          } catch {
+            // Alamat opsional
+          }
+        }).catch(() => {
+          setCustomerAccount(null);
+        });
+      }
     }
-  }, [open, initialStep]);
+  }, [open, initialStep, pratinjau]);
 
   useEffect(() => {
     if (!rekeningId && rekeningAktif[0]) setRekeningId(rekeningAktif[0].id);
@@ -588,6 +622,24 @@ export function CommerceCartDrawer({
                 <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
                   {checkoutError}
                 </p>
+              )}
+
+              {customerAccount ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-2xs text-emerald-900 flex items-center justify-between gap-2">
+                  <span>
+                    Masuk sebagai <strong>{customerAccount.nama}</strong> — pesanan otomatis terhubung ke Dashboard Pelanggan.
+                  </span>
+                  <a href="/akun" target="_blank" rel="noopener noreferrer" className="font-bold underline shrink-0">
+                    Dashboard
+                  </a>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-2xs text-blue-900 flex items-center justify-between gap-2">
+                  <span>Punya akun pelanggan? Masuk untuk melacak pesanan di Dashboard Pelanggan.</span>
+                  <a href="/akun/masuk" target="_blank" rel="noopener noreferrer" className="font-bold underline shrink-0">
+                    Masuk / Daftar
+                  </a>
+                </div>
               )}
 
               {/* 1. Data Pembeli & Alamat */}
@@ -1049,13 +1101,23 @@ export function CommerceCartDrawer({
           )}
 
           {step === 'success' && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full rounded-full bg-[var(--brand)] px-5 py-2.5 text-xs font-bold text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] cursor-pointer"
-            >
-              {t('Lanjut Belanja')}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <a
+                href="/akun/pesanan"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 text-center rounded-full border border-[var(--brand)] bg-white px-5 py-2.5 text-xs font-bold text-[var(--brand)] hover:bg-slate-50"
+              >
+                {t('Lihat di Dashboard Pelanggan')}
+              </a>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 rounded-full bg-[var(--brand)] px-5 py-2.5 text-xs font-bold text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] cursor-pointer"
+              >
+                {t('Lanjut Belanja')}
+              </button>
+            </div>
           )}
         </div>
       </div>

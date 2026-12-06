@@ -6,8 +6,11 @@ import type {
   CustomerNotification,
   CustomerOrder,
   CustomerPortalStatus,
-  CustomerProfileInput
+  CustomerProfileInput,
+  CustomerReview,
+  CustomerWishlistItem
 } from '../types/customerPortal';
+import type { PesananEcommerceWebsite } from '../types';
 
 export class CustomerApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -55,5 +58,19 @@ export const customerApi = {
   submitOrder: (input: { requestId: string; cartRevision: number; alamatId: string; catatan: string }) =>
     request<{ order: CustomerOrder; cart: CustomerCart }>('/pesanan', 'POST', input),
   cancelOrder: (id: string, alasan: string) =>
-    request<{ order: CustomerOrder }>(`/pesanan/${encodeURIComponent(id)}/batal`, 'POST', { alasan })
+    request<{ order: CustomerOrder }>(`/pesanan/${encodeURIComponent(id)}/batal`, 'POST', { alasan }),
+  storeOrders: () => request<{ items: PesananEcommerceWebsite[] }>('/store-orders'),
+  confirmStoreOrderReceived: (id: string) =>
+    request<{ order: PesananEcommerceWebsite }>(`/store-orders/${encodeURIComponent(id)}/terima`, 'POST'),
+  cancelStoreOrder: (id: string, alasan: string) =>
+    request<{ order: PesananEcommerceWebsite }>(`/store-orders/${encodeURIComponent(id)}/batal`, 'POST', { alasan }),
+  wishlist: () => request<{ items: CustomerWishlistItem[] }>('/wishlist'),
+  toggleWishlist: (item: { produkId: string; varianId: string; nama: string; hargaIdr?: number; imageUrl?: string }) =>
+    request<{ items: CustomerWishlistItem[]; added: boolean }>('/wishlist', 'POST', item),
+  removeWishlist: (produkId: string, varianId = '') =>
+    request<{ items: CustomerWishlistItem[] }>(`/wishlist/${encodeURIComponent(produkId)}?varianId=${encodeURIComponent(varianId)}`, 'DELETE'),
+  reviews: () => request<{ items: CustomerReview[] }>('/reviews'),
+  saveReview: (input: { orderId: string; produkId: string; produkNama: string; rating: number; komentar: string }) =>
+    request<{ review: CustomerReview }>('/reviews', 'POST', input),
+  deleteReview: (id: string) => request<{ ok: boolean }>(`/reviews/${encodeURIComponent(id)}`, 'DELETE')
 };

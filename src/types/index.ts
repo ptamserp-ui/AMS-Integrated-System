@@ -2067,6 +2067,8 @@ export interface PesananEcommerceWebsite {
   id: string;
   nomorPesanan: string;
   requestId: string;
+  customerId?: string;
+  customerUsername?: string;
   status: 'Menunggu Pembayaran' | 'Menunggu Verifikasi Pembayaran' | 'Diproses' | 'Dikirim' | 'Selesai' | 'Dibatalkan';
   statusPembayaran?: 'Belum Dibayar' | 'Menunggu Verifikasi' | 'Terverifikasi' | 'Ditolak';
   metodePembayaran: MetodePembayaranEcommerce;

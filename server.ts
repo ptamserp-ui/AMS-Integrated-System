@@ -54,16 +54,15 @@ import { PostgresDataSyncStore } from './server/postgres/dataSyncStore';
 import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
 import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
-import { createCustomerRouter } from './server/customerRoutes';
+import { createCustomerRouter, requireCustomerOrigin, sessionToken as customerSessionToken } from './server/customerRoutes';
 import { createCommerceCatalogRouter, PostgresCatalogProjection, SnapshotCatalogProjection } from './server/commerceCatalog';
 import { CartValidationError } from './server/commerceCart';
 import { buatPesananEcommerce, KUNCI_PESANAN_WEBSITE, perbaruiPesananEcommerce } from './server/commerceOrders';
-import { requireCustomerOrigin } from './server/customerRoutes';
 import type { PesananEcommerceWebsite, ProdukWebsite } from './src/types';
 import { buildExecutiveSummary, validExecutivePeriod } from './server/executiveOverview';
 import { validasiPenerimaanPO } from './server/penerimaanPO';
 import { createCustomerErpRouter, type B2BCustomerReference } from './server/customerErpRoutes';
-import { ServerCustomerStore } from './server/customerStore';
+import { CustomerError, ServerCustomerStore } from './server/customerStore';
 import type { CustomerPortalStatus } from './src/types/customerPortal';
 import { WebsiteTranslationError, WebsiteTranslationService } from './server/websiteTranslation';
 import { buatProspekWebsite, KUNCI_RFQ_WEBSITE, samaPermintaanWebsite } from './server/websiteRfq';
@@ -454,6 +453,22 @@ async function startServer() {
       throw error;
     }
 
+    const resolvedCustomer = customerStore?.resolve(customerSessionToken(req));
+    if (resolvedCustomer) {
+      pesanan = {
+        ...pesanan,
+        customerId: resolvedCustomer.account.id,
+        ...(resolvedCustomer.account.username ? { customerUsername: resolvedCustomer.account.username } : {})
+      };
+    } else if (req.auth?.user.isHiddenDeveloper === true && customerStore) {
+      const devWorkspace = customerStore.developerWorkspace(req.auth.user);
+      pesanan = {
+        ...pesanan,
+        customerId: devWorkspace.id,
+        customerUsername: devWorkspace.username
+      };
+    }
+
     const existingRaw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
     if (existingRaw !== undefined && !Array.isArray(existingRaw)) {
       return res.status(503).json({ error: 'ORDER_STORE_INVALID', pesan: 'Penyimpanan pesanan toko tidak valid.' });
@@ -557,6 +572,19 @@ async function startServer() {
     }
     return res.set('Cache-Control', 'no-store').json({ ok: true, order: updatedOrder });
   }));
+
+  app.get('/api/store/reviews', requireAuth, (req, res) => {
+    const perms = req.auth!.role.permissions;
+    const allowed =
+      Boolean(req.auth!.user.isHiddenDeveloper) ||
+      perms.website?.includes('view') ||
+      perms['sales-marketing']?.includes('view');
+    if (!allowed) {
+      return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akses daftar ulasan produk ditolak.' });
+    }
+    const reviews = customerStore ? customerStore.listReviews() : [];
+    return res.set('Cache-Control', 'no-store').json({ reviews });
+  });
 
   // Real-time WebSocket hub (/api/sync/ws) untuk sinkronisasi lintas user & perangkat
   interface SyncWsClient {
@@ -996,7 +1024,63 @@ async function startServer() {
   app.use('/api/customer', createCustomerRouter({
     store: customerStore, identity: customerIdentity, status: customerStatus,
     origin: customerStore ? process.env.APP_URL?.trim() : undefined,
-    catalog: bacaSnapshot
+    catalog: bacaSnapshot,
+    storeOrders: {
+      listForCustomer: (customerId, email) => {
+        const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+        const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+        const cleanEmail = email.trim().toLowerCase();
+        return orders.filter(
+          (o) => o && (o.customerId === customerId || o.pembeli?.email?.trim().toLowerCase() === cleanEmail)
+        );
+      },
+      confirmReceived: async (customerId, email, orderId, actor) => {
+        const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+        const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+        const cleanEmail = email.trim().toLowerCase();
+        const idx = orders.findIndex(
+          (o) => o && o.id === orderId && (o.customerId === customerId || o.pembeli?.email?.trim().toLowerCase() === cleanEmail)
+        );
+        if (idx < 0) throw new CustomerError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+        if (orders[idx].status !== 'Dikirim') {
+          throw new CustomerError(409, 'INVALID_STATE', 'Hanya pesanan berstatus Dikirim yang dapat dikonfirmasi diterima.');
+        }
+        const updated = perbaruiPesananEcommerce(orders[idx], {
+          status: 'Selesai',
+          catatanRiwayat: 'Pesanan dikonfirmasi diterima oleh pelanggan.'
+        }, actor);
+        const synced = await dataSyncStore.setKey(
+          KUNCI_PESANAN_WEBSITE,
+          orders.map((o, i) => (i === idx ? updated : o)),
+          'customer-portal'
+        );
+        try { broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision); } catch { /* opsional */ }
+        return updated;
+      },
+      cancelOrder: async (customerId, email, orderId, alasan, actor) => {
+        const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+        const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+        const cleanEmail = email.trim().toLowerCase();
+        const idx = orders.findIndex(
+          (o) => o && o.id === orderId && (o.customerId === customerId || o.pembeli?.email?.trim().toLowerCase() === cleanEmail)
+        );
+        if (idx < 0) throw new CustomerError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+        if (!['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran'].includes(orders[idx].status)) {
+          throw new CustomerError(409, 'INVALID_STATE', 'Pesanan yang sudah diproses atau dikirim tidak dapat dibatalkan langsung.');
+        }
+        const updated = perbaruiPesananEcommerce(orders[idx], {
+          status: 'Dibatalkan',
+          catatanRiwayat: `Dibatalkan oleh pelanggan: ${alasan}`
+        }, actor);
+        const synced = await dataSyncStore.setKey(
+          KUNCI_PESANAN_WEBSITE,
+          orders.map((o, i) => (i === idx ? updated : o)),
+          'customer-portal'
+        );
+        try { broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision); } catch { /* opsional */ }
+        return updated;
+      }
+    }
   }));
 
   const readB2BCustomers = (): B2BCustomerReference[] => {

@@ -16,7 +16,9 @@ import {
   type CustomerOrder,
   type CustomerOrderEvent,
   type CustomerOrderLine,
-  type CustomerProfileInput
+  type CustomerProfileInput,
+  type CustomerReview,
+  type CustomerWishlistItem
 } from '../src/types/customerPortal';
 
 export class CustomerError extends Error {
@@ -89,6 +91,8 @@ interface CustomerDatabase {
   /** Added after the first version-2 release; absent collections load as empty. */
   orders: OrderRecord[];
   notificationReads: Array<{ customerId: string; eventIds: string[] }>;
+  wishlists?: Array<{ customerId: string; items: CustomerWishlistItem[] }>;
+  reviews?: CustomerReview[];
 }
 
 interface CustomerAuditEvent {
@@ -819,5 +823,117 @@ export class ServerCustomerStore {
     else next.notificationReads.push({ customerId, eventIds });
     this.save(next);
     return this.notifications(customerId);
+  }
+
+  getWishlist(customerId: string): CustomerWishlistItem[] {
+    const entry = (this.data.wishlists ?? []).find((w) => w.customerId === customerId);
+    return structuredClone(entry?.items ?? []);
+  }
+
+  toggleWishlist(
+    customerId: string,
+    item: { produkId: string; varianId: string; nama: string; hargaIdr?: number; imageUrl?: string }
+  ): { items: CustomerWishlistItem[]; added: boolean } {
+    const produkId = item.produkId.trim();
+    const varianId = item.varianId.trim();
+    const nama = item.nama.trim();
+    if (!produkId || !nama) throw new CustomerError(400, 'INVALID_WISHLIST', 'Produk favorit tidak valid.');
+    const next = structuredClone(this.data);
+    next.wishlists = next.wishlists ?? [];
+    let entry = next.wishlists.find((w) => w.customerId === customerId);
+    if (!entry) {
+      entry = { customerId, items: [] };
+      next.wishlists.push(entry);
+    }
+    const idx = entry.items.findIndex((x) => x.produkId === produkId && x.varianId === varianId);
+    let added = false;
+    if (idx >= 0) {
+      entry.items.splice(idx, 1);
+    } else {
+      entry.items.unshift({
+        produkId,
+        varianId,
+        nama,
+        ...(typeof item.hargaIdr === 'number' && Number.isSafeInteger(item.hargaIdr) && item.hargaIdr >= 0
+          ? { hargaIdr: item.hargaIdr }
+          : {}),
+        ...(item.imageUrl ? { imageUrl: item.imageUrl } : {}),
+        addedAt: new Date(this.now()).toISOString()
+      });
+      entry.items = entry.items.slice(0, 100);
+      added = true;
+    }
+    this.save(next);
+    return { items: structuredClone(entry.items), added };
+  }
+
+  removeWishlist(customerId: string, produkId: string, varianId = ''): CustomerWishlistItem[] {
+    const next = structuredClone(this.data);
+    next.wishlists = next.wishlists ?? [];
+    const entry = next.wishlists.find((w) => w.customerId === customerId);
+    if (entry) {
+      entry.items = entry.items.filter((x) => !(x.produkId === produkId && (!varianId || x.varianId === varianId)));
+      this.save(next);
+    }
+    return structuredClone(entry?.items ?? []);
+  }
+
+  listReviews(customerId?: string): CustomerReview[] {
+    const all = this.data.reviews ?? [];
+    const filtered = customerId ? all.filter((r) => r.customerId === customerId) : all;
+    return structuredClone([...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  }
+
+  saveReview(
+    customerId: string,
+    customerNama: string,
+    input: { orderId: string; produkId: string; produkNama: string; rating: number; komentar: string }
+  ): CustomerReview {
+    if (![1, 2, 3, 4, 5].includes(input.rating)) {
+      throw new CustomerError(400, 'INVALID_RATING', 'Rating harus antara 1 sampai 5 bintang.');
+    }
+    const komentarErr = customerTextError(input.komentar, 'Ulasan', 1000, true);
+    if (komentarErr) throw new CustomerError(400, 'INVALID_REVIEW', komentarErr);
+    if (!input.orderId.trim() || !input.produkId.trim() || !input.produkNama.trim()) {
+      throw new CustomerError(400, 'INVALID_REVIEW', 'Data produk atau pesanan ulasan tidak lengkap.');
+    }
+    const next = structuredClone(this.data);
+    next.reviews = next.reviews ?? [];
+    const now = new Date(this.now()).toISOString();
+    const existing = next.reviews.find(
+      (r) => r.customerId === customerId && r.orderId === input.orderId.trim() && r.produkId === input.produkId.trim()
+    );
+    if (existing) {
+      existing.rating = input.rating as CustomerReview['rating'];
+      existing.komentar = input.komentar.trim();
+      existing.updatedAt = now;
+      this.save(next);
+      return structuredClone(existing);
+    }
+    const created: CustomerReview = {
+      id: crypto.randomUUID(),
+      customerId,
+      customerNama: customerNama.trim() || 'Pelanggan',
+      orderId: input.orderId.trim(),
+      produkId: input.produkId.trim(),
+      produkNama: input.produkNama.trim(),
+      rating: input.rating as CustomerReview['rating'],
+      komentar: input.komentar.trim(),
+      createdAt: now,
+      updatedAt: now
+    };
+    next.reviews.unshift(created);
+    this.save(next);
+    return structuredClone(created);
+  }
+
+  deleteReview(customerId: string, reviewId: string): boolean {
+    const next = structuredClone(this.data);
+    next.reviews = next.reviews ?? [];
+    const idx = next.reviews.findIndex((r) => r.id === reviewId && r.customerId === customerId);
+    if (idx < 0) return false;
+    next.reviews.splice(idx, 1);
+    this.save(next);
+    return true;
   }
 }
