@@ -86,8 +86,29 @@ export interface PropsKatalogProduk {
 }
 
 type FilterKetersediaan = 'semua' | 'stok_tersedia' | 'nie_aktif' | 'harga_tercantum';
-type UrutanProduk = 'unggulan' | 'stok_terbanyak' | 'nama_az' | 'merek_az' | 'harga_naik' | 'harga_turun';
+type UrutanProduk = 'unggulan' | 'stok_terbanyak' | 'nama_az' | 'nama_za' | 'merek_az' | 'harga_naik' | 'harga_turun';
 type ModeTampilan = 'grid' | 'tabel';
+
+function beratProduk(produk: ProdukWebsite): number[] {
+  const pilihan = produk.varianSku?.length ? produk.varianSku : [produk];
+  return pilihan.flatMap((item) => {
+    const berat = beratPengirimanItem(item);
+    return berat === undefined ? [] : [berat];
+  });
+}
+
+function satuanProduk(produk: ProdukWebsite): string[] {
+  const pilihan = produk.varianSku?.length
+    ? produk.varianSku.map((v) => v.satuan || produk.satuan)
+    : [produk.satuan];
+  return Array.from(
+    new Set(
+      pilihan
+        .map((s) => (s || '').trim())
+        .filter(Boolean)
+    )
+  );
+}
 
 const WADAH = 'mx-auto w-full max-w-[1440px] px-4 sm:px-6';
 const PRODUK_PER_HALAMAN = 12;
@@ -341,15 +362,19 @@ export function SeksiProdukPublik({
 
   const [kategori, setKategori] = useState<string>(() => resolusiKategoriAwal(kategoriAktif));
   const [kataKunci, setKataKunci] = useState(kataKunciAwal);
-  const [merekFilter, setMerekFilter] = useState<string>('Semua');
+  const [merekTerpilih, setMerekTerpilih] = useState<string[]>([]);
+  const [satuanTerpilih, setSatuanTerpilih] = useState<string[]>([]);
   const [ketersediaanFilter, setKetersediaanFilter] = useState<FilterKetersediaan>('semua');
   const [urutan, setUrutan] = useState<UrutanProduk>('unggulan');
   const [hargaMinimum, setHargaMinimum] = useState('');
   const [hargaMaksimum, setHargaMaksimum] = useState('');
+  const [beratMinimum, setBeratMinimum] = useState('');
+  const [beratMaksimum, setBeratMaksimum] = useState('');
   const [modeTampilan, setModeTampilan] = useState<ModeTampilan>('grid');
   const [halaman, setHalaman] = useState(1);
   const [produkDetail, setProdukDetail] = useState<ProdukWebsite | null>(null);
   const [panelRfqTerbuka, setPanelRfqTerbuka] = useState(false);
+  const [filterMobileTerbuka, setFilterMobileTerbuka] = useState(false);
 
   useEffect(() => {
     setKategori(resolusiKategoriAwal(kategoriAktif));
@@ -361,12 +386,36 @@ export function SeksiProdukPublik({
 
   useEffect(() => {
     setHalaman(1);
-  }, [kategori, kataKunci, merekFilter, ketersediaanFilter, urutan, hargaMinimum, hargaMaksimum]);
+  }, [kategori, kataKunci, merekTerpilih, satuanTerpilih, ketersediaanFilter, urutan, hargaMinimum, hargaMaksimum, beratMinimum, beratMaksimum]);
 
-  const daftarMerek = useMemo(
-    () => Array.from(new Set(semua.map((p) => p.produsen).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'id')),
-    [semua]
-  );
+  const daftarMerek = useMemo(() => {
+    const peta = new Map<string, number>();
+    semua.forEach((p) => {
+      if (!p.produsen) return;
+      peta.set(p.produsen, (peta.get(p.produsen) ?? 0) + 1);
+    });
+    return Array.from(peta.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'id'))
+      .map(([nama, jumlah]) => ({ nama, jumlah }));
+  }, [semua]);
+
+  const daftarSatuan = useMemo(() => {
+    const peta = new Map<string, number>();
+    semua.forEach((p) => {
+      satuanProduk(p).forEach((s) => {
+        const kunci = s.toLowerCase();
+        peta.set(kunci, (peta.get(kunci) ?? 0) + 1);
+      });
+    });
+    return Array.from(peta.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'))
+      .map(([label, jumlah]) => ({ label, jumlah }));
+  }, [semua]);
+
+  const hargaTertinggiKatalog = useMemo(() => {
+    const semuaHarga = semua.flatMap((p) => hargaJualProduk(p));
+    return semuaHarga.length > 0 ? Math.max(...semuaHarga) : undefined;
+  }, [semua]);
 
   const statistikKatalog = useMemo(() => {
     const siapKirim = semua.filter((p) => typeof p.stokTersedia === 'number' && p.stokTersedia > 0).length;
@@ -387,14 +436,29 @@ export function SeksiProdukPublik({
     }
   };
 
+  const toggleMerek = (merek: string) => {
+    setMerekTerpilih((prev) =>
+      prev.includes(merek) ? prev.filter((item) => item !== merek) : [...prev, merek]
+    );
+  };
+
+  const toggleSatuan = (satuan: string) => {
+    setSatuanTerpilih((prev) =>
+      prev.includes(satuan) ? prev.filter((item) => item !== satuan) : [...prev, satuan]
+    );
+  };
+
   const resetSemuaFilter = () => {
     setKategori('Semua');
     setKataKunci('');
-    setMerekFilter('Semua');
+    setMerekTerpilih([]);
+    setSatuanTerpilih([]);
     setKetersediaanFilter('semua');
     setUrutan('unggulan');
     setHargaMinimum('');
     setHargaMaksimum('');
+    setBeratMinimum('');
+    setBeratMaksimum('');
     if (!modeRingkas && onPilihKategori) {
       onPilihKategori(undefined);
     }
@@ -403,7 +467,11 @@ export function SeksiProdukPublik({
   const hasilFilter = useMemo(() => {
     const tersaring = semua.filter((p) => {
       if (kategori !== 'Semua' && !cocokKategoriProduk(p, kategori)) return false;
-      if (!modeRingkas && merekFilter !== 'Semua' && p.produsen !== merekFilter) return false;
+      if (!modeRingkas && merekTerpilih.length > 0 && !merekTerpilih.includes(p.produsen)) return false;
+      if (!modeRingkas && satuanTerpilih.length > 0) {
+        const daftarSatuanItem = satuanProduk(p).map((s) => s.toLowerCase());
+        if (!satuanTerpilih.some((s) => daftarSatuanItem.includes(s))) return false;
+      }
 
       if (!modeRingkas) {
         if (ketersediaanFilter === 'stok_tersedia' && !(typeof p.stokTersedia === 'number' && p.stokTersedia > 0)) {
@@ -421,6 +489,12 @@ export function SeksiProdukPublik({
           if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 0 || max < min ||
               !hargaJualProduk(p).some((harga) => harga >= min && harga <= max)) return false;
         }
+        if (beratMinimum || beratMaksimum) {
+          const min = beratMinimum ? Number(beratMinimum) : 0;
+          const max = beratMaksimum ? Number(beratMaksimum) : Number.MAX_SAFE_INTEGER;
+          if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 0 || max < min ||
+              !beratProduk(p).some((berat) => berat >= min && berat <= max)) return false;
+        }
       }
 
       if (!cocokPencarianProduk(p, kataKunci)) return false;
@@ -435,6 +509,8 @@ export function SeksiProdukPublik({
       salinan.sort((a, b) => (b.stokTersedia ?? -1) - (a.stokTersedia ?? -1) || a.nama.localeCompare(b.nama, 'id'));
     } else if (urutan === 'nama_az') {
       salinan.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    } else if (urutan === 'nama_za') {
+      salinan.sort((a, b) => b.nama.localeCompare(a.nama, 'id'));
     } else if (urutan === 'merek_az') {
       salinan.sort((a, b) => a.produsen.localeCompare(b.produsen, 'id') || a.nama.localeCompare(b.nama, 'id'));
     } else if (urutan === 'harga_naik' || urutan === 'harga_turun') {
@@ -447,7 +523,7 @@ export function SeksiProdukPublik({
       });
     }
     return salinan;
-  }, [semua, kategori, merekFilter, ketersediaanFilter, kataKunci, urutan, modeRingkas, hargaMinimum, hargaMaksimum]);
+  }, [semua, kategori, merekTerpilih, satuanTerpilih, ketersediaanFilter, kataKunci, urutan, modeRingkas, hargaMinimum, hargaMaksimum, beratMinimum, beratMaksimum]);
 
   const halamanKatalog = useMemo(
     () => paginasiKatalog(hasilFilter, halaman, PRODUK_PER_HALAMAN),
@@ -465,17 +541,35 @@ export function SeksiProdukPublik({
     [daftarRfq]
   );
 
-  const adaFilterAktif =
-    kategori !== 'Semua' ||
-    kataKunci.trim() !== '' ||
-    merekFilter !== 'Semua' ||
-    ketersediaanFilter !== 'semua' ||
-    hargaMinimum !== '' || hargaMaksimum !== '';
+  const jumlahFilterAktif =
+    (kategori !== 'Semua' ? 1 : 0) +
+    (kataKunci.trim() !== '' ? 1 : 0) +
+    merekTerpilih.length +
+    satuanTerpilih.length +
+    (ketersediaanFilter !== 'semua' ? 1 : 0) +
+    (hargaMinimum !== '' || hargaMaksimum !== '' ? 1 : 0) +
+    (beratMinimum !== '' || beratMaksimum !== '' ? 1 : 0);
+
+  const adaFilterAktif = jumlahFilterAktif > 0;
   const rentangHargaTidakValid = (hargaMinimum !== '' || hargaMaksimum !== '') &&
     (!Number.isSafeInteger(hargaMinimum ? Number(hargaMinimum) : 0) ||
       !Number.isSafeInteger(hargaMaksimum ? Number(hargaMaksimum) : Number.MAX_SAFE_INTEGER) ||
       Number(hargaMinimum || 0) < 0 ||
       Number(hargaMaksimum || Number.MAX_SAFE_INTEGER) < Number(hargaMinimum || 0));
+  const rentangBeratTidakValid = (beratMinimum !== '' || beratMaksimum !== '') &&
+    (!Number.isSafeInteger(beratMinimum ? Number(beratMinimum) : 0) ||
+      !Number.isSafeInteger(beratMaksimum ? Number(beratMaksimum) : Number.MAX_SAFE_INTEGER) ||
+      Number(beratMinimum || 0) < 0 ||
+      Number(beratMaksimum || Number.MAX_SAFE_INTEGER) < Number(beratMinimum || 0));
+
+  const labelKetersediaan: Record<FilterKetersediaan, string> = {
+    semua: t('Semua'),
+    stok_tersedia: t('Stok Siap Kirim'),
+    nie_aktif: t('NIE Kemenkes Aktif'),
+    harga_tercantum: t('Harga Katalog Tercantum')
+  };
+
+  const nomorWaKontak = (cfg.kontak.whatsapp || '').replace(/[^0-9]/g, '');
 
   if (!cfg.produk.isActive || (semua.length === 0 && !tampilkanCart)) return null;
 
@@ -522,9 +616,472 @@ export function SeksiProdukPublik({
   const jumlahDiKeranjang = (produkId: string) =>
     cart.items.filter((i) => i.productId === produkId).reduce((s, i) => s + i.quantity, 0);
 
+  const isiPanelFilter = (
+    <div className="divide-y divide-slate-100">
+      {/* Header Filter */}
+      <div className="flex items-center justify-between gap-2 pb-3.5">
+        <div className="flex items-center gap-2">
+          <SlidersHorizontal className="w-4 h-4 text-[var(--brand)]" />
+          <h3 className="text-base font-bold text-slate-900">{t('Filter')}</h3>
+          {jumlahFilterAktif > 0 && (
+            <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[color-mix(in_srgb,var(--brand)_14%,white)] text-[var(--brand)] text-2xs font-bold tabular-nums">
+              {jumlahFilterAktif}
+            </span>
+          )}
+        </div>
+        {adaFilterAktif && (
+          <button
+            type="button"
+            onClick={resetSemuaFilter}
+            className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+          >
+            {t('Hapus Semua')}
+          </button>
+        )}
+      </div>
+
+      {/* 1. Pencarian */}
+      <div className="py-4">
+        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Pencarian')}</h4>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={kataKunci}
+            onChange={(e) => setKataKunci(e.target.value)}
+            placeholder={t('Produk, SKU, model, NIE…')}
+            aria-label={t('Cari alat kesehatan')}
+            className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none"
+          />
+          {kataKunci && (
+            <button
+              type="button"
+              onClick={() => setKataKunci('')}
+              aria-label={t('Bersihkan kata kunci')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 2. Kategori (Radio list scrollable) */}
+      <div className="py-4">
+        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Kategori')}</h4>
+        <div className="max-h-56 overflow-y-auto pr-1 space-y-1">
+          <label
+            className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+              kategori === 'Semua'
+                ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <input
+                type="radio"
+                name="filter-kategori-katalog"
+                checked={kategori === 'Semua'}
+                onChange={() => pilihKategori('Semua')}
+                className="accent-[var(--brand)] cursor-pointer shrink-0"
+              />
+              <span className="truncate">{t('Semua Kategori')}</span>
+            </span>
+            <span className="text-2xs tabular-nums text-slate-400 shrink-0">{semua.length}</span>
+          </label>
+          {kategoriTersedia.map((k) => {
+            const aktif = cocokKategoriProduk({ kategori: k.label }, kategori) && kategori !== 'Semua';
+            return (
+              <label
+                key={k.label}
+                className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                  aktif
+                    ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="radio"
+                    name="filter-kategori-katalog"
+                    checked={aktif}
+                    onChange={() => pilihKategori(k.label)}
+                    className="accent-[var(--brand)] cursor-pointer shrink-0"
+                  />
+                  <span className="truncate">{k.label}</span>
+                </span>
+                <span className="text-2xs tabular-nums text-slate-400 shrink-0">{k.jumlah}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. Rentang Harga (Min / Max) */}
+      <div className="py-4">
+        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Harga (Rp)')}</h4>
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={hargaMinimum}
+            onChange={(event) => setHargaMinimum(event.currentTarget.value)}
+            placeholder={t('Min')}
+            aria-label={t('Harga jual minimum (Rp)')}
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
+          />
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={hargaMaksimum}
+            onChange={(event) => setHargaMaksimum(event.currentTarget.value)}
+            placeholder={t('Maks')}
+            aria-label={t('Harga jual maksimum (Rp)')}
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
+          />
+        </div>
+        {hargaTertinggiKatalog !== undefined ? (
+          <p className="mt-1.5 text-2xs text-slate-500 tabular-nums">
+            {t('Hingga')} {formatRupiah(hargaTertinggiKatalog)}
+          </p>
+        ) : (
+          <p className="mt-1.5 text-2xs text-slate-500">
+            {t('Hanya harga jual yang diverifikasi; harga referensi tidak digunakan.')}
+          </p>
+        )}
+        {rentangHargaTidakValid && (
+          <p role="alert" className="mt-1 text-2xs text-rose-700 font-medium">
+            {t('Rentang harga harus berupa bilangan bulat yang valid.')}
+          </p>
+        )}
+      </div>
+
+      {/* 4. Merek / Prinsipal (Multi-select checkbox) */}
+      {daftarMerek.length > 0 && (
+        <div className="py-4">
+          <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Merek / Prinsipal')}</h4>
+          <div className="max-h-48 overflow-y-auto pr-1 space-y-1">
+            {daftarMerek.map((m) => {
+              const dipilih = merekTerpilih.includes(m.nama);
+              return (
+                <label
+                  key={m.nama}
+                  className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                    dipilih
+                      ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={dipilih}
+                      onChange={() => toggleMerek(m.nama)}
+                      className="rounded accent-[var(--brand)] cursor-pointer shrink-0"
+                    />
+                    <span className="truncate">{m.nama}</span>
+                  </span>
+                  <span className="text-2xs tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
+                    {m.jumlah}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 5. Satuan / Kemasan (Multi-select checkbox) */}
+      {daftarSatuan.length > 0 && (
+        <div className="py-4">
+          <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Satuan / Kemasan')}</h4>
+          <div className="max-h-40 overflow-y-auto pr-1 space-y-1">
+            {daftarSatuan.map((s) => {
+              const dipilih = satuanTerpilih.includes(s.label);
+              return (
+                <label
+                  key={s.label}
+                  className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                    dipilih
+                      ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={dipilih}
+                      onChange={() => toggleSatuan(s.label)}
+                      className="rounded accent-[var(--brand)] cursor-pointer shrink-0"
+                    />
+                    <span className="truncate capitalize">{s.label}</span>
+                  </span>
+                  <span className="text-2xs tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
+                    {s.jumlah}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 6. Berat Kemasan (gram) */}
+      <div className="py-4">
+        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Berat (gram)')}</h4>
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={beratMinimum}
+            onChange={(event) => setBeratMinimum(event.currentTarget.value)}
+            placeholder={t('Min')}
+            aria-label={t('Berat minimum (gram)')}
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
+          />
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={beratMaksimum}
+            onChange={(event) => setBeratMaksimum(event.currentTarget.value)}
+            placeholder={t('Maks')}
+            aria-label={t('Berat maksimum (gram)')}
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
+          />
+        </div>
+        <p className="mt-1.5 text-2xs text-slate-500">{t('Berdasarkan berat kemasan terverifikasi.')}</p>
+        {rentangBeratTidakValid && (
+          <p role="alert" className="mt-1 text-2xs text-rose-700 font-medium">
+            {t('Rentang berat harus berupa bilangan bulat yang valid.')}
+          </p>
+        )}
+      </div>
+
+      {/* 7. Ketersediaan */}
+      <div className="pt-4">
+        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Ketersediaan')}</h4>
+        <div className="space-y-1">
+          {(['semua', 'stok_tersedia', 'nie_aktif', 'harga_tercantum'] as FilterKetersediaan[]).map((opsi) => (
+            <label
+              key={opsi}
+              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                ketersediaanFilter === opsi
+                  ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
+                  : 'text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <input
+                type="radio"
+                name="filter-ketersediaan-katalog"
+                checked={ketersediaanFilter === opsi}
+                onChange={() => setKetersediaanFilter(opsi)}
+                className="accent-[var(--brand)] cursor-pointer shrink-0"
+              />
+              <span>{labelKetersediaan[opsi]}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderKartuProduk = (p: ProdukWebsite) => {
+    const diRfq = petaRfq.get(p.id);
+    const nieAda = adalahNieTerdaftar(p.nomorIzinEdar);
+    const hargaTerverifikasi = hargaJualProduk(p);
+    const hargaUtama = hargaTerverifikasi.length > 0
+      ? formatRupiah(Math.min(...hargaTerverifikasi))
+      : p.hargaTayang || t('Sesuai Price List');
+    const skuTampil = p.kodeSKU || p.varianSku?.[0]?.kodeSKU || p.tipeModel;
+    const jumlahVarian = p.varianSku?.length ?? 0;
+    const satuanUtama = p.satuan || p.varianSku?.[0]?.satuan;
+    const diKeranjang = jumlahDiKeranjang(p.id);
+    const waHref = nomorWaKontak
+      ? `https://wa.me/${nomorWaKontak}?text=${encodeURIComponent(
+          `Halo ${cfg.identitas.nama}, saya ingin menanyakan penawaran untuk ${p.nama}${skuTampil ? ` (${skuTampil})` : ''}.`
+        )}`
+      : undefined;
+
+    return (
+      <article
+        key={p.id}
+        className="situs-katalog__card group bg-white border border-slate-200/90 rounded-2xl overflow-hidden flex flex-col hover:border-[color-mix(in_srgb,var(--brand)_45%,white)] hover:shadow-md transition-all"
+      >
+        <button
+          type="button"
+          onClick={() => setProdukDetail(p)}
+          className="relative text-left block w-full cursor-pointer overflow-hidden"
+          aria-label={`${t('Lihat spesifikasi')} ${p.nama}`}
+        >
+          <VisualProduk produk={p} cfg={cfg} kelasWadah="aspect-[4/3]" />
+          {p.statusIzinEdar === 'Perpanjangan' || p.statusIzinEdar === 'Kedaluwarsa' ? (
+            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-amber-100/95 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+              {t('Perpanjangan NIE')}
+            </span>
+          ) : typeof p.stokTersedia === 'number' && p.stokTersedia > 0 ? (
+            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-emerald-50/95 text-emerald-700 border border-emerald-200 text-[10px] font-semibold tabular-nums">
+              {t('Siap kirim')} · {p.stokTersedia}
+            </span>
+          ) : null}
+        </button>
+
+        <div className="p-4 sm:p-5 flex-1 flex flex-col">
+          <p className="text-xs font-semibold text-[var(--brand)] truncate">
+            {p.kategori}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => setProdukDetail(p)}
+            className="text-left mt-1 cursor-pointer"
+          >
+            <h3 className="text-base font-bold text-slate-900 group-hover:text-[var(--brand)] transition-colors leading-snug line-clamp-2">
+              {p.nama}
+            </h3>
+          </button>
+
+          {skuTampil && (
+            <p className="text-xs font-mono text-slate-500 mt-1 truncate">
+              SKU: {skuTampil}
+            </p>
+          )}
+
+          {/* Chip Atribut Produk (ala ListMyClinic) */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {p.produsen && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+                {t('Merek')}: {p.produsen}
+              </span>
+            )}
+            {satuanUtama && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium capitalize">
+                {t('Satuan')}: {satuanUtama}
+              </span>
+            )}
+            {jumlahVarian > 1 && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium tabular-nums">
+                {jumlahVarian} {t('Varian')}
+              </span>
+            )}
+            {nieAda && (
+              <span
+                className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium ${
+                  p.statusIzinEdar === 'Aktif'
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                NIE {p.statusIzinEdar || t('Terdaftar')}
+              </span>
+            )}
+          </div>
+
+          {/* Harga Utama */}
+          <div className="mt-auto pt-4">
+            <p className="text-lg font-bold text-[var(--brand)] tabular-nums leading-tight">
+              {hargaUtama}
+            </p>
+            {hargaTerverifikasi.length > 1 && (
+              <p className="text-[11px] text-slate-500 mt-0.5">{t('Harga jual mulai')}</p>
+            )}
+            {p.referensiHarga && (
+              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{p.referensiHarga}</p>
+            )}
+          </div>
+
+          {/* Tombol Aksi (2-kolom + CTA penuh) */}
+          <div className="mt-4 pt-3 border-t border-slate-100 space-y-2">
+            {ecommerceAktif ? (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProdukDetail(p)}
+                    className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                  >
+                    {t('Lihat Produk')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => tanganiTambahRfq(p, 1)}
+                    className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      diKeranjang > 0
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                        : 'border border-[var(--brand)] bg-white text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_8%,white)]'
+                    }`}
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {diKeranjang > 0 ? `+ Keranjang (${diKeranjang})` : '+ Keranjang'}
+                    </span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => tanganiPenawaranLangsung(p, 1)}
+                  className="w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2.5 rounded-xl bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                  {t('Beli Langsung')}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProdukDetail(p)}
+                    className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                  >
+                    {t('Lihat Produk')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => tanganiTambahRfq(p, 1)}
+                    className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      diRfq
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                        : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] border border-[var(--brand)]'
+                    }`}
+                  >
+                    {diRfq ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        Di RFQ ({diRfq.jumlah})
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        {t('Tambah RFQ')}
+                      </>
+                    )}
+                  </button>
+                </div>
+                {waHref && (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    {t('Pesan via WhatsApp')}
+                  </a>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  };
+
   return (
     <section className="bg-slate-50 border-b border-slate-200" id="katalog-produk-publik">
-      <div className={`${WADAH} py-12`}>
+      <div className={`${WADAH} py-10 sm:py-12`}>
         {galatToko && (
           <p role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
             {t('Katalog toko tidak tersedia. Katalog permintaan penawaran tetap ditampilkan; harga dan stok perlu dikonfirmasi.')}
@@ -536,6 +1093,34 @@ export function SeksiProdukPublik({
           </p>
         )}
         {tampilkanCart && <CommerceCartPanel products={semua} cart={cart} onOpenDrawer={() => onOpenCartDrawer?.('cart')} />}
+
+        {/* Breadcrumb pada halaman katalog penuh */}
+        {!modeRingkas && (
+          <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+            <button
+              type="button"
+              onClick={() => ke('beranda')}
+              className="hover:text-[var(--brand)] transition-colors cursor-pointer"
+            >
+              {t('Beranda')}
+            </button>
+            <span aria-hidden="true">›</span>
+            <button
+              type="button"
+              onClick={() => pilihKategori('Semua')}
+              className={kategori === 'Semua' ? 'font-semibold text-slate-800' : 'hover:text-[var(--brand)] transition-colors cursor-pointer'}
+            >
+              {t('Produk')}
+            </button>
+            {kategori !== 'Semua' && (
+              <>
+                <span aria-hidden="true">›</span>
+                <span className="font-semibold text-slate-800">{kategori}</span>
+              </>
+            )}
+          </nav>
+        )}
+
         {/* Kepala Seksi */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-3xl">
@@ -545,7 +1130,7 @@ export function SeksiProdukPublik({
               </p>
             )}
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1 leading-tight">
-              {cfg.produk.kepala.judul}
+              {!modeRingkas && kategori !== 'Semua' ? kategori : cfg.produk.kepala.judul}
             </h2>
             {cfg.produk.kepala.subjudul && (
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
@@ -565,6 +1150,19 @@ export function SeksiProdukPublik({
             </button>
           ) : (
             <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setFilterMobileTerbuka(true)}
+                className="lg:hidden inline-flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2 rounded-xl bg-[var(--brand)] text-white text-xs font-semibold cursor-pointer shadow-2xs"
+              >
+                <Filter className="w-3.5 h-3.5" />
+                {t('Filter')}
+                {jumlahFilterAktif > 0 && (
+                  <span className="ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-white/20 text-[10px] font-bold tabular-nums">
+                    {jumlahFilterAktif}
+                  </span>
+                )}
+              </button>
               <a
                 href={TAUTAN_KATALOG_PDF_RUJUKAN}
                 target="_blank"
@@ -613,544 +1211,471 @@ export function SeksiProdukPublik({
           </div>
         )}
 
-        {/* Panel Pencarian & Filter Katalog */}
-        <div className={`mt-6 ${modeRingkas ? '' : 'bg-white border border-slate-200 rounded-2xl p-4 sm:p-5'}`}>
-          {!modeRingkas && (
-            <div className="grid lg:grid-cols-[1fr_auto] gap-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={kataKunci}
-                  onChange={(e) => setKataKunci(e.target.value)}
-                  placeholder={t('Cari nama alat kesehatan, SKU, tipe/model, merek, nomor izin edar, atau spesifikasi…')}
-                  aria-label={t('Cari alat kesehatan')}
-                  className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none"
-                />
-                {kataKunci && (
+        {/* Mode Ringkas (Beranda): Strip Kategori + Grid Kartu */}
+        {modeRingkas ? (
+          <>
+            <div className="mt-6 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => pilihKategori('Semua')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  kategori === 'Semua'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {t('Semua Grup')}
+                <span className={`tabular-nums text-2xs ${kategori === 'Semua' ? 'text-slate-300' : 'text-slate-400'}`}>
+                  ({semua.length})
+                </span>
+              </button>
+              {kategoriTersedia.map((k) => {
+                const aktif = cocokKategoriProduk({ kategori: k.label }, kategori) && kategori !== 'Semua';
+                return (
                   <button
+                    key={k.label}
                     type="button"
-                    onClick={() => setKataKunci('')}
-                    aria-label={t('Bersihkan kata kunci')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-700">
-                  <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <select
-                    value={merekFilter}
-                    onChange={(e) => setMerekFilter(e.target.value)}
-                    aria-label={t('Filter merek atau prinsipal')}
-                    className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer"
-                  >
-                    <option value="Semua">{t('Semua Merek')} ({daftarMerek.length})</option>
-                    {daftarMerek.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-700">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <select
-                    value={ketersediaanFilter}
-                    onChange={(e) => setKetersediaanFilter(e.target.value as FilterKetersediaan)}
-                    aria-label={t('Filter status ketersediaan')}
-                    className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer"
-                  >
-                    <option value="semua">{t('Semua Status')}</option>
-                    <option value="stok_tersedia">{t('Stok Gudang Tersedia')}</option>
-                    <option value="nie_aktif">{t('NIE Kemenkes Aktif')}</option>
-                    <option value="harga_tercantum">{t('Harga Katalog Tercantum')}</option>
-                  </select>
-                </label>
-
-                <label className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-700">
-                  <span className="text-slate-400">{t('Urut')}:</span>
-                  <select
-                    value={urutan}
-                    onChange={(e) => setUrutan(e.target.value as UrutanProduk)}
-                    aria-label={t('Urutkan produk')}
-                    className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer"
-                  >
-                    <option value="unggulan">{t('Urutan Katalog')}</option>
-                    <option value="stok_terbanyak">{t('Stok Siap Kirim')}</option>
-                    <option value="nama_az">{t('Nama Produk (A–Z)')}</option>
-                    <option value="merek_az">{t('Merek / Prinsipal')}</option>
-                    <option value="harga_naik">{t('Harga jual terendah')}</option>
-                    <option value="harga_turun">{t('Harga jual tertinggi')}</option>
-                  </select>
-                </label>
-
-                <div
-                  className="inline-flex items-center rounded-xl border border-slate-300 bg-slate-50 p-0.5"
-                  role="group"
-                  aria-label={t('Mode tampilan katalog')}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setModeTampilan('grid')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      modeTampilan === 'grid' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    onClick={() => pilihKategori(k.label)}
+                    className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      aktif
+                        ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
+                        : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
                     }`}
                   >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    {t('Kartu')}
+                    {k.label}
+                    <span className={`tabular-nums text-2xs ${aktif ? 'text-white' : 'text-slate-400'}`}>
+                      ({k.jumlah})
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setModeTampilan('tabel')}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      modeTampilan === 'tabel' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <List className="w-3.5 h-3.5" />
-                    {t('Tabel')}
-                  </button>
-                </div>
-              </div>
+                );
+              })}
             </div>
-          )}
 
-          {!modeRingkas && (
-            <div className="mt-3 flex flex-wrap items-end gap-3">
-              <label className="text-xs font-semibold text-slate-700">
-                {t('Harga jual minimum (Rp)')}
-                <input type="number" min="0" step="1" value={hargaMinimum}
-                  onChange={(event) => setHargaMinimum(event.currentTarget.value)}
-                  className="mt-1 block w-40 rounded-lg border border-slate-300 px-2 py-1.5" />
-              </label>
-              <label className="text-xs font-semibold text-slate-700">
-                {t('Harga jual maksimum (Rp)')}
-                <input type="number" min="0" step="1" value={hargaMaksimum}
-                  onChange={(event) => setHargaMaksimum(event.currentTarget.value)}
-                  className="mt-1 block w-40 rounded-lg border border-slate-300 px-2 py-1.5" />
-              </label>
-              <p className="text-xs text-slate-500">{t('Hanya harga jual yang diverifikasi; harga referensi tidak digunakan.')}</p>
-              {rentangHargaTidakValid && (
-                <p role="alert" className="text-xs text-rose-700">{t('Rentang harga harus berupa bilangan bulat yang valid.')}</p>
-              )}
-            </div>
-          )}
-
-          {/* Baris Grup Katalog */}
-          <div className={`flex flex-wrap items-center gap-2 ${modeRingkas ? '' : 'mt-4 pt-3.5 border-t border-slate-100'}`}>
-            <button
-              type="button"
-              onClick={() => pilihKategori('Semua')}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                kategori === 'Semua'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
-              }`}
-            >
-              {t('Semua Grup')}
-              <span className={`tabular-nums text-2xs ${kategori === 'Semua' ? 'text-slate-300' : 'text-slate-400'}`}>
-                ({semua.length})
-              </span>
-            </button>
-            {kategoriTersedia.map((k) => {
-              const aktif = cocokKategoriProduk({ kategori: k.label }, kategori) && kategori !== 'Semua';
-              return (
-                <button
-                  key={k.label}
-                  type="button"
-                  onClick={() => pilihKategori(k.label)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                    aktif
-                      ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
-                      : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
-                  }`}
-                >
-                  {k.label}
-                  <span className={`tabular-nums text-2xs ${aktif ? 'text-white' : 'text-slate-400'}`}>
-                    ({k.jumlah})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {!modeRingkas && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <p className="tabular-nums">
-                {t('Menampilkan')} <strong className="text-slate-800">{hasilFilter.length ? halamanKatalog.awal + 1 : 0}–{halamanKatalog.awal + daftarTampil.length}</strong> {t('dari')}{' '}
-                <strong className="text-slate-800">{hasilFilter.length}</strong> {t('hasil')}
-                {kategori !== 'Semua' ? ` ${t('pada grup')} "${kategori}"` : ''}
-              </p>
-              {adaFilterAktif && (
+            {daftarTampil.length === 0 ? (
+              <div className="mt-6 bg-white border border-slate-200 rounded-2xl p-8 text-center">
+                <p className="text-sm font-bold text-slate-900">{t('Tidak ada produk yang cocok dengan pencarian Anda')}</p>
                 <button
                   type="button"
                   onClick={resetSemuaFilter}
-                  className="text-xs font-semibold text-[var(--brand)] hover:text-[var(--brand)] cursor-pointer"
+                  className="mt-4 px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
                 >
-                  {t('Atur ulang filter')}
+                  {t('Tampilkan Semua Produk')}
                 </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Kondisi Kosong */}
-        {daftarTampil.length === 0 ? (
-          <div className="mt-6 bg-white border border-slate-200 rounded-2xl p-8 text-center">
-            <p className="text-sm font-bold text-slate-900">{t('Tidak ada produk yang cocok dengan pencarian Anda')}</p>
-            <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto leading-relaxed">
-              {t('Coba ubah kata kunci, pilih grup katalog lain, atau kirimkan spesifikasi kebutuhan instansi Anda secara langsung kepada tim penjualan REMEDI.')}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={resetSemuaFilter}
-                className="px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
-              >
-                {t('Tampilkan Semua Produk')}
-              </button>
-              <button
-                type="button"
-                onClick={() => ke('kontak')}
-                className="px-4 py-2 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-xs font-semibold text-white cursor-pointer"
-              >
-                {t('Konsultasikan Kebutuhan Khusus')}
-              </button>
-            </div>
-          </div>
-        ) : !modeRingkas && modeTampilan === 'tabel' ? (
-          /* Mode Tabel Spesifikasi Pengadaan B2B */
-          <div className="mt-6 bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-2xs font-bold uppercase tracking-wider text-slate-500">
-                    <th className="py-3 px-4">{t('Alat Kesehatan & Model')}</th>
-                    <th className="py-3 px-4">{t('Grup & Klasifikasi')}</th>
-                    <th className="py-3 px-4">{t('Merek / Asal')}</th>
-                    <th className="py-3 px-4">{t('Registrasi Kemenkes RI')}</th>
-                    <th className="py-3 px-4">{t('Ketersediaan & Zona')}</th>
-                    <th className="py-3 px-4">{t('Harga & Referensi')}</th>
-                    <th className="py-3 px-4 text-right">{t('Aksi')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 text-xs">
-                  {daftarTampil.map((p) => {
-                    const diRfq = petaRfq.get(p.id);
-                    const nieAda = adalahNieTerdaftar(p.nomorIzinEdar);
-                    return (
-                      <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3.5 px-4 align-top max-w-[260px]">
-                          <button
-                            type="button"
-                            onClick={() => setProdukDetail(p)}
-                            className="text-left font-bold text-slate-900 hover:text-[var(--brand)] leading-snug cursor-pointer"
-                          >
-                            {p.nama}
-                          </button>
-                          <p className="text-2xs font-mono text-slate-500 mt-0.5">{p.tipeModel}</p>
-                        </td>
-                        <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                          <p className="font-semibold text-[var(--brand)]">{p.kategori}</p>
-                          <p className="text-2xs text-slate-500 mt-0.5">
-                            {p.kategoriRegulasi ? `${p.kategoriRegulasi}` : t('Lini Katalog REMEDI')}
-                            {p.kelasRisiko && p.kelasRisiko !== '-' ? ` · ${p.kelasRisiko}` : ''}
-                          </p>
-                        </td>
-                        <td className="py-3.5 px-4 align-top">
-                          <p className="font-semibold text-slate-800">{p.produsen}</p>
-                          <p className="text-2xs text-slate-500 mt-0.5">{p.negaraAsal}</p>
-                        </td>
-                        <td className="py-3.5 px-4 align-top">
-                          {nieAda ? (
-                            <>
-                              <p className="font-mono text-2xs text-slate-800 whitespace-nowrap">{p.nomorIzinEdar}</p>
-                              <p
-                                className={`text-2xs font-semibold mt-0.5 ${
-                                  p.statusIzinEdar === 'Aktif' ? 'text-emerald-700' : 'text-amber-700'
-                                }`}
-                              >
-                                {p.statusIzinEdar}
-                              </p>
-                            </>
-                          ) : (
-                            <p className="text-2xs text-slate-500">{t('Verifikasi Register RA & PJT')}</p>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 align-top tabular-nums">
-                          {p.statusIzinEdar === 'Perpanjangan' || p.statusIzinEdar === 'Kedaluwarsa' ? (
-                            <p className="text-2xs font-semibold text-amber-700">{t('Menunggu rilis NIE')}</p>
-                          ) : typeof p.stokTersedia === 'number' && p.stokTersedia > 0 ? (
-                            <p className="font-semibold text-emerald-700 whitespace-nowrap">
-                              {p.stokTersedia} {p.satuan || 'Unit'} {t('siap kirim')}
-                            </p>
-                          ) : (
-                            <p className="text-slate-600">{t('Konfirmasi stok / PO')}</p>
-                          )}
-                          {p.zonaSuhu && <p className="text-2xs text-slate-500 mt-0.5">{p.zonaSuhu}</p>}
-                        </td>
-                        <td className="py-3.5 px-4 align-top tabular-nums">
-                          {hargaJualProduk(p).length > 0 && (
-                            <p className="mb-1 font-semibold text-slate-900">
-                              {t('Harga jual mulai')} {formatRupiah(Math.min(...hargaJualProduk(p)))}
-                            </p>
-                          )}
-                          <div className="grid min-w-[240px] grid-cols-2 gap-3">
-                            <div>
-                              <p className="text-2xs text-slate-500">{t('Harga tayang')}</p>
-                              <p className="font-semibold text-slate-800">{p.hargaTayang || t('Sesuai Price List')}</p>
-                            </div>
-                            <div>
-                              <p className="text-2xs text-slate-500">{t('Referensi')}</p>
-                              <p className="text-slate-700">{p.referensiHarga || t('Hubungi tim penjualan untuk konfirmasi')}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setProdukDetail(p)}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
-                            >
-                              {t('Detail')}
-                            </button>
-                            {ecommerceAktif ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => tanganiTambahRfq(p, 1)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                    jumlahDiKeranjang(p.id) > 0
-                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
-                                      : 'border border-[var(--brand)] text-[var(--brand)] bg-white hover:bg-[color-mix(in_srgb,var(--brand)_8%,white)]'
-                                  }`}
-                                >
-                                  <ShoppingCart className="w-3.5 h-3.5" />
-                                  {jumlahDiKeranjang(p.id) > 0 ? `+ Keranjang (${jumlahDiKeranjang(p.id)})` : '+ Keranjang'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => tanganiPenawaranLangsung(p, 1)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-xs font-semibold transition-colors cursor-pointer"
-                                >
-                                  <ShoppingBag className="w-3.5 h-3.5" />
-                                  {t('Beli')}
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => tanganiTambahRfq(p, 1)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                  diRfq
-                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
-                                    : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)]'
-                                }`}
-                              >
-                                {diRfq ? (
-                                  <>
-                                    <Check className="w-3.5 h-3.5" />
-                                    RFQ ({diRfq.jumlah})
-                                  </>
-                                ) : (
-                                  <>
-                                    <Plus className="w-3.5 h-3.5" />
-                                    RFQ
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+              </div>
+            ) : (
+              <div className="situs-katalog__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
+                {daftarTampil.map(renderKartuProduk)}
+              </div>
+            )}
+          </>
         ) : (
-          /* Mode Grid Kartu Produk */
-          <div className="situs-katalog__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
-            {daftarTampil.map((p) => {
-              const diRfq = petaRfq.get(p.id);
-              const nieAda = adalahNieTerdaftar(p.nomorIzinEdar);
-              return (
-                <article
-                  key={p.id}
-                  className="situs-katalog__card group bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col hover:border-[color-mix(in_srgb,var(--brand)_45%,white)] hover:shadow-sm transition-all"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setProdukDetail(p)}
-                    className="text-left block w-full cursor-pointer"
-                    aria-label={`${t('Lihat spesifikasi')} ${p.nama}`}
-                  >
-                    <VisualProduk produk={p} cfg={cfg} />
-                  </button>
+          /* Mode Penuh (Halaman Produk): Sidebar Filter Kiri + Konten Katalog Kanan (ala ListMyClinic) */
+          <div className="mt-6 grid lg:grid-cols-[280px_minmax(0,1fr)] gap-6 items-start">
+            {/* Sidebar Filter Desktop */}
+            <aside
+              aria-label={t('Filter produk')}
+              className="hidden lg:block sticky top-24 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs"
+            >
+              {isiPanelFilter}
+            </aside>
 
-                  <div className="p-5 flex-1 flex flex-col">
-                    <p className="text-2xs font-bold uppercase tracking-wider text-[var(--brand)]">
-                      {p.kategori}
-                      {p.produsen ? ` · ${p.produsen}` : ''}
-                      {p.kelasRisiko && p.kelasRisiko !== '-' ? (
-                        <span className="text-slate-500"> · {p.kelasRisiko}</span>
-                      ) : null}
-                    </p>
-                    {p.peruntukan && p.peruntukan.length > 0 && (
-                      <p className="mt-1 text-2xs text-slate-500">{p.peruntukan.join(' · ')}</p>
-                    )}
-
+            {/* Drawer Filter Mobile */}
+            {filterMobileTerbuka && (
+              <div className="fixed inset-0 z-50 lg:hidden flex">
+                <div
+                  className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
+                  onClick={() => setFilterMobileTerbuka(false)}
+                />
+                <div className="relative z-10 w-full max-w-xs bg-white h-full overflow-y-auto p-5 shadow-xl flex flex-col">
+                  <div className="flex items-center justify-between pb-3 mb-2 border-b border-slate-100">
+                    <span className="text-sm font-bold text-slate-900">{t('Filter Produk')}</span>
                     <button
                       type="button"
-                      onClick={() => setProdukDetail(p)}
-                      className="text-left mt-1.5 cursor-pointer"
+                      onClick={() => setFilterMobileTerbuka(false)}
+                      aria-label={t('Tutup filter')}
+                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
                     >
-                      <h3 className="text-base font-bold text-slate-900 group-hover:text-[var(--brand)] transition-colors leading-snug">
-                        {p.nama}
-                      </h3>
+                      <X className="w-4 h-4" />
                     </button>
-                    <p className="text-xs font-mono text-slate-500 mt-0.5">{p.tipeModel}</p>
-
-                    <p className="text-xs text-slate-600 mt-2.5 leading-relaxed line-clamp-2">
-                      {p.spesifikasi}
-                    </p>
-
-                    <dl className="mt-auto pt-3.5 border-t border-slate-100 space-y-1.5 text-2xs text-slate-500">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <dt className="shrink-0">{t('Registrasi')}</dt>
-                        {nieAda ? (
-                          <dd className="font-mono text-slate-800 text-right truncate">
-                            {p.nomorIzinEdar}{' '}
-                            <span
-                              className={`font-sans font-semibold ${
-                                p.statusIzinEdar === 'Aktif' ? 'text-emerald-700' : 'text-amber-700'
-                              }`}
-                            >
-                              ({p.statusIzinEdar})
-                            </span>
-                          </dd>
-                        ) : (
-                          <dd className="text-slate-600 text-right">{t('Verifikasi Register RA')}</dd>
-                        )}
-                      </div>
-
-                      <div className="flex items-baseline justify-between gap-2 tabular-nums">
-                        <dt className="shrink-0">{t('Ketersediaan')}</dt>
-                        {p.statusIzinEdar === 'Perpanjangan' || p.statusIzinEdar === 'Kedaluwarsa' ? (
-                          <dd className="text-amber-700 font-semibold text-right">{t('Perpanjangan NIE berjalan')}</dd>
-                        ) : typeof p.stokTersedia === 'number' && p.stokTersedia > 0 ? (
-                          <dd className="text-emerald-700 font-semibold text-right">
-                            {t('Siap kirim')} · {p.stokTersedia} {p.satuan || 'Unit'}
-                          </dd>
-                        ) : (
-                          <dd className="text-slate-600 text-right">{t('Pemesanan B2B / Konfirmasi')}</dd>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3 tabular-nums">
-                        {hargaJualProduk(p).length > 0 && (
-                          <div className="col-span-2">
-                            <dt className="text-2xs">{t('Harga jual mulai')}</dt>
-                            <dd className="text-slate-900 font-bold">{formatRupiah(Math.min(...hargaJualProduk(p)))}</dd>
-                          </div>
-                        )}
-                        <div>
-                          <dt className="text-2xs">{t('Harga tayang')}</dt>
-                          <dd className="text-slate-800 font-semibold">{p.hargaTayang || t('Sesuai Daftar Harga Resmi')}</dd>
-                        </div>
-                        <div>
-                          <dt className="text-2xs">{t('Referensi')}</dt>
-                          <dd className="text-slate-700">{p.referensiHarga || t('Hubungi tim penjualan untuk konfirmasi')}</dd>
-                        </div>
-                      </div>
-                    </dl>
-
-                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2">
-                      {ecommerceAktif ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => tanganiTambahRfq(p, 1)}
-                            className={`flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                              jumlahDiKeranjang(p.id) > 0
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
-                                : 'border border-[var(--brand)] bg-white text-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_8%,white)]'
-                            }`}
-                          >
-                            <ShoppingCart className="w-3.5 h-3.5" />
-                            {jumlahDiKeranjang(p.id) > 0 ? `+ Keranjang (${jumlahDiKeranjang(p.id)})` : '+ Keranjang'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => tanganiPenawaranLangsung(p, 1)}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-semibold transition-colors cursor-pointer border border-[var(--brand)]"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5" />
-                            {t('Beli Langsung')}
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setProdukDetail(p)}
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-                          >
-                            {t('Spesifikasi')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => tanganiTambahRfq(p, 1)}
-                            className={`flex-1 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                              diRfq
-                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
-                                : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] border border-[var(--brand)]'
-                            }`}
-                          >
-                            {diRfq ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                Di RFQ ({diRfq.jumlah})
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="w-3.5 h-3.5" />
-                                {t('Tambah RFQ')}
-                              </>
-                            )}
-                          </button>
-                        </>
-                      )}
-                    </div>
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
+                  <div className="flex-1">{isiPanelFilter}</div>
+                  <button
+                    type="button"
+                    onClick={() => setFilterMobileTerbuka(false)}
+                    className="mt-4 w-full py-2.5 rounded-xl bg-[var(--brand)] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {t('Tampilkan')} ({hasilFilter.length})
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {!modeRingkas && halamanKatalog.jumlahHalaman > 1 && (
-          <nav className="mt-6 flex items-center justify-center gap-3 text-xs" aria-label={t('Halaman katalog')}>
-            <button type="button" onClick={() => setHalaman(halamanKatalog.halamanAktif - 1)}
-              disabled={halamanKatalog.halamanAktif === 1}
-              className="rounded-lg border border-slate-300 px-3 py-2 font-semibold disabled:opacity-50">
-              {t('Sebelumnya')}
-            </button>
-            <span aria-live="polite">
-              {t('Halaman')} {halamanKatalog.halamanAktif} {t('dari')} {halamanKatalog.jumlahHalaman}
-            </span>
-            <button type="button" onClick={() => setHalaman(halamanKatalog.halamanAktif + 1)}
-              disabled={halamanKatalog.halamanAktif === halamanKatalog.jumlahHalaman}
-              className="rounded-lg border border-slate-300 px-3 py-2 font-semibold disabled:opacity-50">
-              {t('Berikutnya')}
-            </button>
-          </nav>
+            {/* Area Kanan: Toolbar Hasil + Chip Filter Aktif + Grid/Tabel + Paginasi */}
+            <div className="min-w-0">
+              {/* Bar Jumlah Produk & Urutan */}
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-3">
+                <p className="text-xs sm:text-sm text-slate-600 tabular-nums">
+                  {t('Menampilkan')}{' '}
+                  <strong className="text-slate-900">
+                    {hasilFilter.length ? halamanKatalog.awal + 1 : 0}–{halamanKatalog.awal + daftarTampil.length}
+                  </strong>{' '}
+                  {t('dari')} <strong className="text-slate-900">{hasilFilter.length}</strong> {t('hasil')}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs text-slate-700">
+                    <span className="text-slate-400">{t('Urut')}:</span>
+                    <select
+                      value={urutan}
+                      onChange={(e) => setUrutan(e.target.value as UrutanProduk)}
+                      aria-label={t('Urutkan produk')}
+                      className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer"
+                    >
+                      <option value="unggulan">{t('Urutan Katalog')}</option>
+                      <option value="stok_terbanyak">{t('Stok Siap Kirim')}</option>
+                      <option value="harga_naik">{t('Harga jual terendah')}</option>
+                      <option value="harga_turun">{t('Harga jual tertinggi')}</option>
+                      <option value="nama_az">{t('Nama Produk (A–Z)')}</option>
+                      <option value="nama_za">{t('Nama Produk (Z–A)')}</option>
+                      <option value="merek_az">{t('Merek / Prinsipal')}</option>
+                    </select>
+                  </label>
+
+                  <div
+                    className="inline-flex items-center rounded-xl border border-slate-300 bg-slate-50 p-0.5"
+                    role="group"
+                    aria-label={t('Mode tampilan katalog')}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setModeTampilan('grid')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        modeTampilan === 'grid' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      {t('Kartu')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModeTampilan('tabel')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        modeTampilan === 'tabel' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <List className="w-3.5 h-3.5" />
+                      {t('Tabel')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bar Chip Filter Aktif (ala ListMyClinic) */}
+              {adaFilterAktif && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-slate-700">{t('Aktif')}:</span>
+                  {kategori !== 'Semua' && (
+                    <button
+                      type="button"
+                      onClick={() => pilihKategori('Semua')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer"
+                    >
+                      <span>{t('Kategori')}: {kategori}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {kataKunci.trim() !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => setKataKunci('')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer"
+                    >
+                      <span>{t('Pencarian')}: &ldquo;{kataKunci.trim()}&rdquo;</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {merekTerpilih.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => toggleMerek(m)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer"
+                    >
+                      <span>{t('Merek')}: {m}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  ))}
+                  {satuanTerpilih.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => toggleSatuan(s)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer capitalize"
+                    >
+                      <span>{t('Satuan')}: {s}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  ))}
+                  {(hargaMinimum !== '' || hargaMaksimum !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHargaMinimum('');
+                        setHargaMaksimum('');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer tabular-nums"
+                    >
+                      <span>
+                        {t('Harga')}: {hargaMinimum ? formatRupiah(Number(hargaMinimum)) : '0'} –{' '}
+                        {hargaMaksimum ? formatRupiah(Number(hargaMaksimum)) : '∞'}
+                      </span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {(beratMinimum !== '' || beratMaksimum !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBeratMinimum('');
+                        setBeratMaksimum('');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer tabular-nums"
+                    >
+                      <span>
+                        {t('Berat')}: {beratMinimum || '0'} – {beratMaksimum || '∞'} g
+                      </span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  {ketersediaanFilter !== 'semua' && (
+                    <button
+                      type="button"
+                      onClick={() => setKetersediaanFilter('semua')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer"
+                    >
+                      <span>{labelKetersediaan[ketersediaanFilter]}</span>
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={resetSemuaFilter}
+                    className="inline-flex items-center px-3 py-1 rounded-full bg-slate-200/80 text-slate-700 font-semibold hover:bg-slate-300/80 transition-colors cursor-pointer"
+                  >
+                    {t('Hapus Semua')}
+                  </button>
+                </div>
+              )}
+
+              {/* Kondisi Kosong / Tabel / Grid */}
+              {daftarTampil.length === 0 ? (
+                <div className="mt-5 bg-white border border-slate-200 rounded-2xl p-8 text-center">
+                  <p className="text-sm font-bold text-slate-900">{t('Tidak ada produk yang cocok dengan pencarian Anda')}</p>
+                  <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto leading-relaxed">
+                    {t('Coba ubah kata kunci, pilih grup katalog lain, atau kirimkan spesifikasi kebutuhan instansi Anda secara langsung kepada tim penjualan REMEDI.')}
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={resetSemuaFilter}
+                      className="px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      {t('Tampilkan Semua Produk')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => ke('kontak')}
+                      className="px-4 py-2 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-xs font-semibold text-white cursor-pointer"
+                    >
+                      {t('Konsultasikan Kebutuhan Khusus')}
+                    </button>
+                  </div>
+                </div>
+              ) : modeTampilan === 'tabel' ? (
+                /* Mode Tabel Spesifikasi Pengadaan B2B */
+                <div className="mt-5 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-2xs font-bold uppercase tracking-wider text-slate-500">
+                          <th className="py-3 px-4">{t('Alat Kesehatan & Model')}</th>
+                          <th className="py-3 px-4">{t('Grup & Klasifikasi')}</th>
+                          <th className="py-3 px-4">{t('Merek / Asal')}</th>
+                          <th className="py-3 px-4">{t('Registrasi Kemenkes RI')}</th>
+                          <th className="py-3 px-4">{t('Ketersediaan & Zona')}</th>
+                          <th className="py-3 px-4">{t('Harga & Referensi')}</th>
+                          <th className="py-3 px-4 text-right">{t('Aksi')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 text-xs">
+                        {daftarTampil.map((p) => {
+                          const diRfq = petaRfq.get(p.id);
+                          const nieAda = adalahNieTerdaftar(p.nomorIzinEdar);
+                          return (
+                            <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="py-3.5 px-4 align-top max-w-[260px]">
+                                <button
+                                  type="button"
+                                  onClick={() => setProdukDetail(p)}
+                                  className="text-left font-bold text-slate-900 hover:text-[var(--brand)] leading-snug cursor-pointer"
+                                >
+                                  {p.nama}
+                                </button>
+                                <p className="text-2xs font-mono text-slate-500 mt-0.5">{p.tipeModel}</p>
+                              </td>
+                              <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                                <p className="font-semibold text-[var(--brand)]">{p.kategori}</p>
+                                <p className="text-2xs text-slate-500 mt-0.5">
+                                  {p.kategoriRegulasi ? `${p.kategoriRegulasi}` : t('Lini Katalog REMEDI')}
+                                  {p.kelasRisiko && p.kelasRisiko !== '-' ? ` · ${p.kelasRisiko}` : ''}
+                                </p>
+                              </td>
+                              <td className="py-3.5 px-4 align-top">
+                                <p className="font-semibold text-slate-800">{p.produsen}</p>
+                                <p className="text-2xs text-slate-500 mt-0.5">{p.negaraAsal}</p>
+                              </td>
+                              <td className="py-3.5 px-4 align-top">
+                                {nieAda ? (
+                                  <>
+                                    <p className="font-mono text-2xs text-slate-800 whitespace-nowrap">{p.nomorIzinEdar}</p>
+                                    <p
+                                      className={`text-2xs font-semibold mt-0.5 ${
+                                        p.statusIzinEdar === 'Aktif' ? 'text-emerald-700' : 'text-amber-700'
+                                      }`}
+                                    >
+                                      {p.statusIzinEdar}
+                                    </p>
+                                  </>
+                                ) : (
+                                  <p className="text-2xs text-slate-500">{t('Verifikasi Register RA & PJT')}</p>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 align-top tabular-nums">
+                                {p.statusIzinEdar === 'Perpanjangan' || p.statusIzinEdar === 'Kedaluwarsa' ? (
+                                  <p className="text-2xs font-semibold text-amber-700">{t('Menunggu rilis NIE')}</p>
+                                ) : typeof p.stokTersedia === 'number' && p.stokTersedia > 0 ? (
+                                  <p className="font-semibold text-emerald-700 whitespace-nowrap">
+                                    {p.stokTersedia} {p.satuan || 'Unit'} {t('siap kirim')}
+                                  </p>
+                                ) : (
+                                  <p className="text-slate-600">{t('Konfirmasi stok / PO')}</p>
+                                )}
+                                {p.zonaSuhu && <p className="text-2xs text-slate-500 mt-0.5">{p.zonaSuhu}</p>}
+                              </td>
+                              <td className="py-3.5 px-4 align-top tabular-nums">
+                                {hargaJualProduk(p).length > 0 && (
+                                  <p className="mb-1 font-semibold text-slate-900">
+                                    {t('Harga jual mulai')} {formatRupiah(Math.min(...hargaJualProduk(p)))}
+                                  </p>
+                                )}
+                                <div className="grid min-w-[240px] grid-cols-2 gap-3">
+                                  <div>
+                                    <p className="text-2xs text-slate-500">{t('Harga tayang')}</p>
+                                    <p className="font-semibold text-slate-800">{p.hargaTayang || t('Sesuai Price List')}</p>
+                                  </div>
+                                  <div>
+                                    <p className="text-2xs text-slate-500">{t('Referensi')}</p>
+                                    <p className="text-slate-700">{p.referensiHarga || t('Hubungi tim penjualan untuk konfirmasi')}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setProdukDetail(p)}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+                                  >
+                                    {t('Detail')}
+                                  </button>
+                                  {ecommerceAktif ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => tanganiTambahRfq(p, 1)}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                          jumlahDiKeranjang(p.id) > 0
+                                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                                            : 'border border-[var(--brand)] text-[var(--brand)] bg-white hover:bg-[color-mix(in_srgb,var(--brand)_8%,white)]'
+                                        }`}
+                                      >
+                                        <ShoppingCart className="w-3.5 h-3.5" />
+                                        {jumlahDiKeranjang(p.id) > 0 ? `+ Keranjang (${jumlahDiKeranjang(p.id)})` : '+ Keranjang'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => tanganiPenawaranLangsung(p, 1)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-xs font-semibold transition-colors cursor-pointer"
+                                      >
+                                        <ShoppingBag className="w-3.5 h-3.5" />
+                                        {t('Beli')}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => tanganiTambahRfq(p, 1)}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                        diRfq
+                                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100'
+                                          : 'bg-[var(--brand)] text-white hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)]'
+                                      }`}
+                                    >
+                                      {diRfq ? (
+                                        <>
+                                          <Check className="w-3.5 h-3.5" />
+                                          RFQ ({diRfq.jumlah})
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Plus className="w-3.5 h-3.5" />
+                                          RFQ
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                /* Mode Grid Kartu Produk (ala ListMyClinic) */
+                <div className="situs-katalog__grid grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-5">
+                  {daftarTampil.map(renderKartuProduk)}
+                </div>
+              )}
+
+              {halamanKatalog.jumlahHalaman > 1 && (
+                <nav className="mt-6 flex items-center justify-center gap-3 text-xs" aria-label={t('Halaman katalog')}>
+                  <button
+                    type="button"
+                    onClick={() => setHalaman(halamanKatalog.halamanAktif - 1)}
+                    disabled={halamanKatalog.halamanAktif === 1}
+                    className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {t('Sebelumnya')}
+                  </button>
+                  <span aria-live="polite" className="text-slate-600 tabular-nums">
+                    {t('Halaman')} <strong className="text-slate-900">{halamanKatalog.halamanAktif}</strong> {t('dari')}{' '}
+                    <strong className="text-slate-900">{halamanKatalog.jumlahHalaman}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHalaman(halamanKatalog.halamanAktif + 1)}
+                    disabled={halamanKatalog.halamanAktif === halamanKatalog.jumlahHalaman}
+                    className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {t('Berikutnya')}
+                  </button>
+                </nav>
+              )}
+            </div>
+          </div>
         )}
 
         {/* Baris Aksi Bawah pada Beranda */}

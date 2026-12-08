@@ -58,6 +58,25 @@ describe('katalog publik: pencarian dan halaman', () => {
     expect(ringkas).toContain(cfg.produk.item[2]!.nama);
     expect(ringkas).not.toContain(cfg.produk.item[3]!.nama);
   });
+
+  it('merender panel filter sidebar, chip filter aktif, dan kartu produk ala katalog e-commerce medis', () => {
+    const cfg = bangunKontenDefault({
+      izinEdar: [], sertifikat: [], pemasok: [], pelanggan: [], kampanye: [], teritorial: [],
+      stok: [], pengetahuanProduk: [], skemaHarga: [], rebate: [], garansi: [], produkKatalog: []
+    });
+    cfg.produk.isActive = true;
+    cfg.produk.item = buatKatalogProdukDariDaftarHarga().slice(0, 6).map((produk) => ({ ...produk, isActive: true }));
+    const html = renderToString(createElement(SeksiProdukPublik, { cfg, ke: () => {}, kategoriAktif: 'BMHP' }));
+    const cleanHtml = html.replaceAll('<!-- -->', '');
+    expect(cleanHtml).toContain('aria-label="Filter produk"');
+    expect(cleanHtml).toContain('Semua Kategori');
+    expect(cleanHtml).toContain('Harga (Rp)');
+    expect(cleanHtml).toContain('Satuan / Kemasan');
+    expect(cleanHtml).toContain('Berat (gram)');
+    expect(cleanHtml).toContain('Kategori: BMHP');
+    expect(cleanHtml).toContain('Hapus Semua');
+    expect(cleanHtml).toContain('Lihat Produk');
+  });
 });
 
 describe('katalog rujukan daftar harga AMS V6', () => {
