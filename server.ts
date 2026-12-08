@@ -3178,7 +3178,7 @@ async function startServer() {
 
   const translationHits = new Map<string, { count: number; reset: number }>();
   const TRANSLATION_WINDOW_MS = 15 * 60 * 1000;
-  const TRANSLATION_MAX_HITS = 20;
+  const TRANSLATION_MAX_HITS = 120;
   app.get('/api/website/translation/en', async (req, res) => {
     const now = Date.now();
     const ip = getClientIp(req);

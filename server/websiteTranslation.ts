@@ -3,9 +3,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const CACHE_FILE = 'website-translation-en.json';
+const DICT_FILE = 'website-translation-en-dict.json';
 const TRANSLATION_CACHE_VERSION = 2;
 const MAX_REQUEST_BYTES = 128 * 1024;
 const MAX_TEXTS_PER_REQUEST = 50;
+const MYMEMORY_MAX_CHUNK_CHARS = 450;
+const MYMEMORY_CONCURRENCY = 5;
 const TRANSLATABLE_FIELDS = new Set([
   'badge',
   'caption',
@@ -165,10 +168,13 @@ function makeBatches(texts: string[]): string[][] {
 
 export class WebsiteTranslationService {
   private readonly cachePath: string;
+  private readonly dictPath: string;
   private readonly inFlight = new Map<string, Promise<CacheEntry>>();
+  private memoryCache: CacheEntry | null = null;
 
   constructor(dataDirectory: string) {
     this.cachePath = path.join(dataDirectory, CACHE_FILE);
+    this.dictPath = path.join(dataDirectory, DICT_FILE);
   }
 
   async translate(config: Record<string, unknown>): Promise<CacheEntry> {
@@ -177,8 +183,14 @@ export class WebsiteTranslationService {
       .update(`website-translation-v${TRANSLATION_CACHE_VERSION}\0`)
       .update(serialized)
       .digest('hex');
+    if (this.memoryCache?.sourceHash === sourceHash && this.memoryCache.targetLanguage === 'EN-US') {
+      return this.memoryCache;
+    }
     const cached = await this.readCache();
-    if (cached?.sourceHash === sourceHash && cached.targetLanguage === 'EN-US') return cached;
+    if (cached?.sourceHash === sourceHash && cached.targetLanguage === 'EN-US') {
+      this.memoryCache = cached;
+      return cached;
+    }
 
     const existing = this.inFlight.get(sourceHash);
     if (existing) return existing;
@@ -206,36 +218,181 @@ export class WebsiteTranslationService {
       );
     }
 
-    const apiKey = process.env.DEEPL_AUTH_KEY?.trim();
-    if (!apiKey) {
-      throw new WebsiteTranslationError(
-        'Layanan bahasa Inggris belum dikonfigurasi. Admin perlu mengisi DEEPL_AUTH_KEY di environment server.',
-        503,
-        'DEEPL_NOT_CONFIGURED'
-      );
-    }
-
+    const dict = await this.readDict();
     const sourceTexts = Array.from(texts);
-    const translatedTexts = new Map<string, string>();
-    for (const batch of makeBatches(sourceTexts)) {
-      const translations = await this.requestTranslations(batch, apiKey);
-      if (translations.length !== batch.length) {
+    const missing = sourceTexts.filter((text) => !dict.has(text));
+
+    if (missing.length > 0) {
+      let translatedCount = 0;
+      const apiKey = process.env.DEEPL_AUTH_KEY?.trim();
+      let needFallback = !apiKey;
+
+      if (apiKey) {
+        try {
+          for (const batch of makeBatches(missing)) {
+            const translations = await this.requestTranslations(batch, apiKey);
+            if (translations.length !== batch.length) {
+              throw new WebsiteTranslationError(
+                'Layanan terjemahan mengembalikan jumlah hasil yang tidak sesuai.',
+                502,
+                'DEEPL_INVALID_RESPONSE'
+              );
+            }
+            batch.forEach((text, index) => {
+              dict.set(text, translations[index]);
+              translatedCount += 1;
+            });
+          }
+        } catch (error) {
+          if (error instanceof WebsiteTranslationError && error.statusCode === 413) {
+            throw error;
+          }
+          needFallback = true;
+          console.warn(
+            `[website-translation] DeepL tidak dapat digunakan (${error instanceof Error ? error.message : 'error'}), beralih ke layanan cadangan.`
+          );
+        }
+      }
+
+      if (needFallback) {
+        const stillMissing = missing.filter((text) => !dict.has(text));
+        const fallbackCount = await this.translateWithMyMemory(stillMissing, dict);
+        translatedCount += fallbackCount;
+      }
+
+      if (translatedCount > 0) {
+        await this.writeDict(dict);
+      }
+
+      const remainingMissing = sourceTexts.filter((text) => !dict.has(text));
+      if (remainingMissing.length === sourceTexts.length) {
         throw new WebsiteTranslationError(
-          'Layanan terjemahan mengembalikan jumlah hasil yang tidak sesuai.',
-          502,
-          'DEEPL_INVALID_RESPONSE'
+          'Layanan terjemahan sedang sibuk atau mencapai batas penggunaan. Coba lagi beberapa saat.',
+          503,
+          'TRANSLATION_UNAVAILABLE'
         );
       }
-      batch.forEach((text, index) => translatedTexts.set(text, translations[index]));
     }
 
     const entry: CacheEntry = {
       sourceHash,
       targetLanguage: 'EN-US',
-      config: applyTranslations(config, translatedTexts) as Record<string, unknown>
+      config: applyTranslations(config, dict) as Record<string, unknown>
     };
     await this.writeCache(entry);
+    this.memoryCache = entry;
     return entry;
+  }
+
+  private async translateWithMyMemory(
+    texts: string[],
+    dict: Map<string, string>
+  ): Promise<number> {
+    if (texts.length === 0) return 0;
+    let cursor = 0;
+    let successCount = 0;
+    let quotaExhausted = false;
+
+    const worker = async () => {
+      while (cursor < texts.length && !quotaExhausted) {
+        const index = cursor;
+        cursor += 1;
+        const source = texts[index];
+        try {
+          const translated = await this.requestMyMemoryText(source);
+          if (translated) {
+            dict.set(source, translated);
+            successCount += 1;
+          }
+        } catch (error) {
+          if (error instanceof WebsiteTranslationError && error.code === 'MYMEMORY_QUOTA_EXCEEDED') {
+            quotaExhausted = true;
+          }
+        }
+      }
+    };
+
+    const workers = Array.from({ length: Math.min(MYMEMORY_CONCURRENCY, texts.length) }, () => worker());
+    await Promise.all(workers);
+    return successCount;
+  }
+
+  private splitIntoChunks(text: string): string[] {
+    if (text.length <= MYMEMORY_MAX_CHUNK_CHARS) return [text];
+    const chunks: string[] = [];
+    let rest = text;
+    while (rest.length > MYMEMORY_MAX_CHUNK_CHARS) {
+      let cut = rest.lastIndexOf('. ', MYMEMORY_MAX_CHUNK_CHARS);
+      if (cut < 100) cut = rest.lastIndexOf(' ', MYMEMORY_MAX_CHUNK_CHARS);
+      if (cut < 50) cut = MYMEMORY_MAX_CHUNK_CHARS;
+      else cut += 1;
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+    return chunks;
+  }
+
+  private async requestMyMemoryText(text: string): Promise<string | null> {
+    const chunks = this.splitIntoChunks(text);
+    const parts: string[] = [];
+    const contactEmail = process.env.MYMEMORY_EMAIL?.trim();
+    for (const chunk of chunks) {
+      const params = new URLSearchParams({ q: chunk, langpair: 'id|en' });
+      if (contactEmail) params.set('de', contactEmail);
+      let response: Response;
+      try {
+        response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
+          method: 'GET',
+          signal: AbortSignal.timeout(15_000)
+        });
+      } catch {
+        return null;
+      }
+      if (response.status === 429) {
+        throw new WebsiteTranslationError('Kuota cadangan terjemahan tercapai.', 503, 'MYMEMORY_QUOTA_EXCEEDED');
+      }
+      if (!response.ok) return null;
+      const data = (await response.json().catch(() => null)) as {
+        quotaFinished?: boolean;
+        responseStatus?: number;
+        responseData?: { translatedText?: string };
+      } | null;
+      if (data?.quotaFinished) {
+        throw new WebsiteTranslationError('Kuota cadangan terjemahan tercapai.', 503, 'MYMEMORY_QUOTA_EXCEEDED');
+      }
+      const translated = data?.responseData?.translatedText?.trim();
+      if (!translated || (data?.responseStatus && data.responseStatus !== 200)) {
+        return null;
+      }
+      parts.push(translated);
+    }
+    return parts.join(' ').trim() || null;
+  }
+
+  private async readDict(): Promise<Map<string, string>> {
+    try {
+      const raw = await fs.readFile(this.dictPath, 'utf8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const map = new Map<string, string>();
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'string' && v.trim()) map.set(k, v);
+        }
+        return map;
+      }
+      return new Map();
+    } catch {
+      return new Map();
+    }
+  }
+
+  private async writeDict(dict: Map<string, string>): Promise<void> {
+    await fs.mkdir(path.dirname(this.dictPath), { recursive: true });
+    const obj = Object.fromEntries(dict.entries());
+    const temporaryPath = `${this.dictPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(temporaryPath, JSON.stringify(obj), 'utf8');
+    await fs.rename(temporaryPath, this.dictPath);
   }
 
   private async requestTranslations(texts: string[], apiKey: string): Promise<string[]> {

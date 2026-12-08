@@ -140,16 +140,58 @@ describe('WebsiteTranslationService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('returns a clear configuration error without calling DeepL when the server key is missing', async () => {
+  it('falls back to MyMemory when DEEPL_AUTH_KEY is missing or DeepL quota is exceeded, and reuses the persistent dictionary', async () => {
     delete process.env.DEEPL_AUTH_KEY;
-    const fetchMock = mockDeepL();
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('deepl.com')) {
+        return new Response(JSON.stringify({ message: 'Quota exceeded' }), { status: 456 });
+      }
+      if (target.includes('mymemory.translated.net')) {
+        const parsed = new URL(target);
+        const q = parsed.searchParams.get('q') ?? '';
+        return new Response(
+          JSON.stringify({
+            responseStatus: 200,
+            quotaFinished: false,
+            responseData: { translatedText: `MM: ${q}` }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected URL ${target} (${init?.method})`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const service = await createService();
+
+    const first = await service.translate({
+      hero: { judul: 'Solusi alat kesehatan' }
+    });
+    expect(first.config.hero).toMatchObject({ judul: 'MM: Solusi alat kesehatan' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Adding one new field with DEEPL_AUTH_KEY returning 456 only translates the new string via fallback
+    process.env.DEEPL_AUTH_KEY = 'exhausted-key';
+    const second = await service.translate({
+      hero: { judul: 'Solusi alat kesehatan', subjudul: 'Distribusi resmi CDAKB' }
+    });
+    expect(second.config.hero).toMatchObject({
+      judul: 'MM: Solusi alat kesehatan',
+      subjudul: 'MM: Distribusi resmi CDAKB'
+    });
+    // 1 DeepL attempt (456) + 1 MyMemory call only for the new string
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns 503 TRANSLATION_UNAVAILABLE when all translation providers fail with no cached dictionary', async () => {
+    delete process.env.DEEPL_AUTH_KEY;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
     const service = await createService();
 
     await expect(service.translate({ hero: { judul: 'Konten situs bahasa Indonesia' } })).rejects.toMatchObject({
-      code: 'DEEPL_NOT_CONFIGURED',
+      code: 'TRANSLATION_UNAVAILABLE',
       statusCode: 503
     });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('batches more than fifty distinct text fields into separate DeepL requests', async () => {

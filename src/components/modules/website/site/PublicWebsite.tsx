@@ -162,7 +162,7 @@ export default function PublicWebsite({
       if (!response.ok) {
         throw new Error(typeof result.message === 'string' ? result.message : 'Terjemahan situs tidak dapat dimuat.');
       }
-      if (!adalahKonfigurasiSitus(result.config) || result.sourceVersion !== versiSumber) {
+      if (!adalahKonfigurasiSitus(result.config) || (!pratinjau && result.sourceVersion !== versiSumber)) {
         throw new Error('Konten terbit telah berubah. Muat ulang halaman, lalu coba bahasa Inggris lagi.');
       }
       setKonfigurasiInggris(result.config);
