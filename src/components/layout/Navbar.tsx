@@ -377,7 +377,7 @@ export default function Navbar({
           } else if (aktifRealtime) {
             toneClass = 'bg-emerald-50 text-emerald-900 border-emerald-200';
             iconClass = 'text-emerald-600';
-            label = 'Server Sync Realtime';
+            label = 'Sync';
           } else if (aktifServer) {
             toneClass = 'bg-slate-100 text-slate-800 border-slate-300';
             iconClass = 'text-blue-600';
