@@ -605,4 +605,40 @@ describe('perlindungan antrean offline saat akses berubah', () => {
     expect(storage.getItem(QUEUE_KEY)).toContain('hris_cuti');
     expect(storage.getItem(LEAVE_KEY)).toBe(JSON.stringify(leave));
   });
+
+  it('dapat menyelesaikan konflik sinkronisasi dengan mengambil data server terbaru (resolveConflicts server)', async () => {
+    putStatus = 409;
+    serverVersions = { hris_cuti: 5 };
+    serverEntries = {
+      hris_cuti: { value: [{ id: 'CUTI-SERVER' }], version: 5 }
+    };
+    manager.setSettingJson('hris_cuti', leave);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(manager.getConnectionStatus().conflictedKeys).toEqual(['hris_cuti']);
+
+    const resolved = await manager.resolveConflicts('server');
+    expect(resolved).toEqual({ ok: true, resolved: ['hris_cuti'], remaining: 0 });
+    expect(manager.getConnectionStatus().conflictedKeys).toEqual([]);
+    expect(manager.getConnectionStatus().lastSyncError).toBeNull();
+    expect(JSON.parse(storage.getItem(LEAVE_KEY) || '[]')).toEqual([{ id: 'CUTI-SERVER' }]);
+  });
+
+  it('dapat menyelesaikan konflik sinkronisasi dengan rebase versi server dan kirim ulang draf lokal (resolveConflicts local)', async () => {
+    putStatus = 409;
+    serverVersions = { hris_cuti: 5 };
+    serverEntries = {
+      hris_cuti: { value: [{ id: 'CUTI-SERVER' }], version: 5 }
+    };
+    manager.setSettingJson('hris_cuti', leave);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(manager.getConnectionStatus().conflictedKeys).toEqual(['hris_cuti']);
+
+    putStatus = 200;
+    const resolved = await manager.resolveConflicts('local');
+    expect(resolved).toEqual({ ok: true, resolved: ['hris_cuti'], remaining: 0 });
+    expect(manager.getConnectionStatus().conflictedKeys).toEqual([]);
+    expect(manager.getConnectionStatus().lastSyncError).toBeNull();
+    const lastPut = sent.at(-1);
+    expect(lastPut?.init?.headers).toMatchObject({ 'If-Match': '"5"' });
+  });
 });

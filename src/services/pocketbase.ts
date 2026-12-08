@@ -1560,6 +1560,109 @@ export class AMSDatabaseManager {
     };
   }
 
+  public async resolveConflicts(
+    strategy: 'server' | 'local',
+    targetKeys?: string[]
+  ): Promise<{ ok: boolean; resolved: string[]; remaining: number }> {
+    const keys = (targetKeys && targetKeys.length > 0 ? targetKeys : Array.from(this.conflictedSyncKeys))
+      .filter((key) => this.conflictedSyncKeys.has(key) || this.pendingSyncKeys.has(key));
+    if (keys.length === 0) {
+      return { ok: this.conflictedSyncKeys.size === 0 && !this.syncHoldReason, resolved: [], remaining: this.pendingSyncKeys.size };
+    }
+
+    if (strategy === 'server') {
+      for (const key of keys) {
+        const timer = this.syncRetryTimers.get(key);
+        if (timer) {
+          clearTimeout(timer);
+          this.syncRetryTimers.delete(key);
+        }
+        this.conflictedSyncKeys.delete(key);
+        this.pendingSyncKeys.delete(key);
+        this.pendingSyncExpectedVersions.delete(key);
+        this.latestSyncOp.delete(key);
+        this.syncRetryCounts.delete(key);
+      }
+      this.simpanAntreanSyncPersisten();
+      this.lastSyncError = this.conflictedSyncKeys.size > 0
+        ? `Konflik sinkronisasi pada ${this.conflictedSyncKeys.size} perubahan; draf lokal dipertahankan.`
+        : null;
+      if (this.conflictedSyncKeys.size === 0) this.lastRejectedKey = null;
+      this.updateConnectionStatusLabel();
+      await this.syncFromServer(false);
+      return {
+        ok: this.conflictedSyncKeys.size === 0 && !this.syncHoldReason,
+        resolved: keys,
+        remaining: this.pendingSyncKeys.size
+      };
+    }
+
+    // strategy === 'local': ambil versi server terbaru untuk kunci konflik lalu kirim ulang draf lokal
+    if (typeof window === 'undefined' || typeof fetch !== 'function') {
+      return { ok: false, resolved: [], remaining: this.pendingSyncKeys.size };
+    }
+    const token = this.getAuthTokenFromStorage();
+    const identity = this.identitasSyncSiap();
+    if (!token || !this.isOnlineBrowser || !identity) {
+      this.lastSyncError = 'Tidak dapat mengirim ulang draf lokal saat offline atau sesi belum siap.';
+      this.updateConnectionStatusLabel();
+      return { ok: false, resolved: [], remaining: this.pendingSyncKeys.size };
+    }
+
+    try {
+      const query = new URLSearchParams();
+      query.set('known', JSON.stringify(keys));
+      const res = await fetch(`/api/sync/state?${query.toString()}`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          [HEADER_IDENTITAS_SYNC]: encodeURIComponent(identity)
+        }
+      });
+      if (!res.ok) {
+        this.lastSyncError = `Gagal memeriksa versi server terbaru (HTTP ${res.status}).`;
+        this.updateConnectionStatusLabel();
+        return { ok: false, resolved: [], remaining: this.pendingSyncKeys.size };
+      }
+      const data = (await res.json()) as { revision?: number; versions?: Record<string, number> };
+      if (typeof data.revision === 'number') {
+        this.serverRevision = Math.max(this.serverRevision, data.revision);
+      }
+      const resolved: string[] = [];
+      for (const key of keys) {
+        const latestVersion = typeof data.versions?.[key] === 'number'
+          ? data.versions[key]
+          : (this.serverVersions[key] ?? 0);
+        this.serverVersions[key] = latestVersion;
+        const op = this.latestSyncOp.get(key) ?? this.bacaOperasiDariLocalStorage(key);
+        if (op) {
+          this.latestSyncOp.set(key, { ...op, expectedVersion: latestVersion });
+          this.pendingSyncExpectedVersions.set(key, latestVersion);
+        }
+        this.conflictedSyncKeys.delete(key);
+        resolved.push(key);
+      }
+      this.simpanAntreanSyncPersisten();
+      this.lastSyncError = this.conflictedSyncKeys.size > 0
+        ? `Konflik sinkronisasi pada ${this.conflictedSyncKeys.size} perubahan; draf lokal dipertahankan.`
+        : null;
+      if (this.conflictedSyncKeys.size === 0) this.lastRejectedKey = null;
+      this.updateConnectionStatusLabel();
+      await this.flushPendingSync();
+      return {
+        ok: this.conflictedSyncKeys.size === 0 && !this.syncHoldReason && this.pendingSyncKeys.size === 0,
+        resolved,
+        remaining: this.pendingSyncKeys.size
+      };
+    } catch {
+      this.lastSyncError = 'Koneksi server terputus saat menyelaraskan konflik.';
+      this.updateConnectionStatusLabel();
+      return { ok: false, resolved: [], remaining: this.pendingSyncKeys.size };
+    }
+  }
+
   public prepareSessionSync(sesi: SesiSinkronisasi): void {
     this.syncEpoch += 1;
     this.syncScopeVerified = false;
