@@ -32,7 +32,7 @@ const toneZona = (zona: StatusZonaCdakb): Tone => {
 
 const toneMitra = (tipe?: TipeMitra): Tone => {
   if (tipe === 'PRINCIPAL') return 'blue';
-  if (tipe === 'DISTRIBUTOR') return 'amber';
+  if (tipe === 'DISTRIBUTOR') return 'blue';
   if (tipe === 'FASYANKES') return 'emerald';
   return 'slate';
 };
@@ -136,7 +136,7 @@ export default function MasterDataErpTab({ dariAcuan }: Props) {
           label="Produk Terdaftar (mst_products)"
           value={izinList.length}
           hint="SKU, NIE, kelas risiko, syarat simpan & tipe lacak"
-          tone="amber"
+          tone="blue"
         />
         <Stat
           label="NIE Kedaluwarsa / Terblokir"

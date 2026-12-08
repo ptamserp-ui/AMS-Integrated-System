@@ -242,7 +242,7 @@ export default function PengirimanOutboundTab({
           label="Total Surat Jalan (DO)"
           value={sjList.length}
           hint="Alur 7 tahap dari picking sampai bukti terima"
-          tone="amber"
+          tone="blue"
         />
         <Stat
           label="Antre Picking / Rute Kosong"
@@ -371,7 +371,7 @@ export default function PengirimanOutboundTab({
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono font-bold text-sm text-amber-900">
+                      <span className="font-mono font-bold text-sm text-blue-900">
                         {sj.nomorSuratJalan || `(Belum Terbit — ${sj.nomorPesanan})`}
                       </span>
                       <Badge tone={toneStatusSj(sj.status)}>{sj.status}</Badge>
@@ -478,7 +478,7 @@ export default function PengirimanOutboundTab({
                             key={`${sj.id}-${langkah.urutan}`}
                             className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-2xs tabular-nums flex items-center gap-2"
                           >
-                            <span className="font-bold text-amber-800">#{langkah.urutan}</span>
+                            <span className="font-bold text-blue-800">#{langkah.urutan}</span>
                             <MapPin className="w-3 h-3 text-slate-400" />
                             <span className="font-bold text-slate-900">{langkah.kodeBin}</span>
                             <span className="text-slate-600">({langkah.nomorBatch} · {langkah.qty} {sj.satuan} · {langkah.jarakMeter} m)</span>

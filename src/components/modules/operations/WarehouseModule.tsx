@@ -106,7 +106,7 @@ export default function WarehouseModule({
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-900">
+            <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-blue-100 text-blue-900">
               Rantai Pasok CDAKB
             </span>
             <span className="text-xs text-slate-500">
@@ -127,7 +127,7 @@ export default function WarehouseModule({
         {/* Kontrol Tanggal Acuan Evaluasi & Identitas Peran */}
         <div className="bg-slate-50 rounded-xl border border-slate-200 p-3.5 shrink-0 space-y-2 text-xs">
           <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
-            <Calendar className="w-3.5 h-3.5 text-amber-700" />
+            <Calendar className="w-3.5 h-3.5 text-blue-700" />
             <span>Tanggal Acuan Umur Simpan &amp; FEFO</span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -152,7 +152,7 @@ export default function WarehouseModule({
         </div>
       </div>
 
-      {/* Strip Tab (Pola SalesModule, aksen Amber khas Operations) */}
+      {/* Strip Tab (Pola SalesModule) */}
       <div className="flex items-center gap-1.5 border-b border-slate-200 text-xs overflow-x-auto">
         {DAFTAR_TAB.map((tab) => {
           const Ikon = tab.ikon;
@@ -164,7 +164,7 @@ export default function WarehouseModule({
               onClick={() => setActiveTab(tab.id)}
               className={`pb-3 px-3 font-semibold transition-colors border-b-2 flex items-center gap-2 cursor-pointer whitespace-nowrap ${
                 aktif
-                  ? 'border-amber-600 text-amber-800 font-bold'
+                  ? 'border-blue-600 text-blue-800 font-bold'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >

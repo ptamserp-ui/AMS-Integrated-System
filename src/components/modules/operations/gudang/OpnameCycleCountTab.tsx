@@ -232,7 +232,7 @@ export default function OpnameCycleCountTab({ currentRole, dariAcuan, onPerubaha
           label="Siklus Opname Terdaftar"
           value={opnameList.length}
           hint={`${opnameList.filter((o) => o.metode === 'Blind Count').length} lembar Blind Count`}
-          tone="amber"
+          tone="blue"
         />
         <Stat
           label="Menunggu Verifikasi PJT"
@@ -276,7 +276,7 @@ export default function OpnameCycleCountTab({ currentRole, dariAcuan, onPerubaha
                   onClick={() => setAktifOpnameId(o.id)}
                   className={`w-full text-left rounded-xl border p-3 transition-colors cursor-pointer ${
                     aktif
-                      ? 'border-amber-500 bg-amber-50/70'
+                      ? 'border-blue-500 bg-blue-50/70'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
@@ -337,7 +337,7 @@ export default function OpnameCycleCountTab({ currentRole, dariAcuan, onPerubaha
                           return (
                             <tr key={baris.barisId} className="hover:bg-slate-50">
                               <td className="py-2.5 px-3 font-mono">
-                                <div className="font-bold text-amber-900">{baris.binId}</div>
+                                <div className="font-bold text-blue-900">{baris.binId}</div>
                                 <div className="text-2xs text-slate-500">{baris.nomorBatch}</div>
                               </td>
                               <td className="py-2.5 px-3">
@@ -362,7 +362,7 @@ export default function OpnameCycleCountTab({ currentRole, dariAcuan, onPerubaha
                           return (
                             <tr key={`${b.binId}-${b.nomorBatch}`} className="hover:bg-slate-50">
                               <td className="py-2.5 px-3 font-mono">
-                                <div className="font-bold text-amber-900">{b.binId}</div>
+                                <div className="font-bold text-blue-900">{b.binId}</div>
                                 <div className="text-2xs text-slate-500">{b.nomorBatch}</div>
                               </td>
                               <td className="py-2.5 px-3">
@@ -513,7 +513,7 @@ export default function OpnameCycleCountTab({ currentRole, dariAcuan, onPerubaha
                   </td>
                   <td className="py-2.5 px-3">
                     <div className="font-semibold text-slate-900">{m.namaAlkes}</div>
-                    <div className="text-2xs font-mono text-amber-900">{m.kodeSKU} · {m.nomorBatch}</div>
+                    <div className="text-2xs font-mono text-blue-900">{m.kodeSKU} · {m.nomorBatch}</div>
                   </td>
                   <td className="py-2.5 px-3 font-mono text-2xs text-slate-700 whitespace-nowrap">
                     {m.dariBin} → {m.keBin}

@@ -397,7 +397,7 @@ export default function PenerimaanInboundTab({
           label="Dokumen Penerimaan (GRN)"
           value={terimaList.length}
           hint="Terhubung ke Purchase Order pengadaan"
-          tone="amber"
+          tone="blue"
         />
         <Stat
           label="Selisih PO / Tertahan QC"
@@ -467,7 +467,7 @@ export default function PenerimaanInboundTab({
               {daftarTampil.map((t) => (
                 <tr key={t.id} className="hover:bg-slate-50 align-top">
                   <td className="py-3 px-4">
-                    <div className="font-mono font-bold text-amber-900">{t.nomorTerima}</div>
+                    <div className="font-mono font-bold text-blue-900">{t.nomorTerima}</div>
                     <div className="text-2xs font-mono text-slate-600">{t.nomorPurchaseOrder}</div>
                     <div className="text-2xs text-slate-500">{t.namaPemasok} · {t.tanggalTerima}</div>
                     <div className="text-2xs text-slate-500">
@@ -562,7 +562,7 @@ export default function PenerimaanInboundTab({
                         <button
                           type="button"
                           onClick={() => rilisKeStok(t)}
-                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                         >
                           <PackageCheck className="w-3.5 h-3.5" />
                           Release Stok

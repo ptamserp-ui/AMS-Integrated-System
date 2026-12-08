@@ -448,7 +448,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
               label="Total Baris Batch Gudang"
               value={stokList.length}
               hint={`Jalur A: ${stokList.filter((s) => (s.jalur ?? 'A') === 'A').length} · Jalur B: ${stokList.filter((s) => s.jalur === 'B').length}`}
-              tone="amber"
+              tone="blue"
             />
             <Stat
               label="Unit Bebas Alokasi (qty_available)"
@@ -539,7 +539,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
                           </div>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-mono font-bold text-amber-900">{item.nomorBatch}</div>
+                          <div className="font-mono font-bold text-blue-900">{item.nomorBatch}</div>
                           {item.nomorSerial && (
                             <div className="text-2xs font-mono font-semibold text-blue-800">SN: {item.nomorSerial}</div>
                           )}
@@ -640,7 +640,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
                                     setTargetKunci({ stok: item, mode: 'kunci' });
                                     setAlasanKunciInput('');
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                                 >
                                   <Lock className="w-3 h-3" />
                                   Kunci
@@ -771,7 +771,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
           >
             <div className="flex flex-col md:flex-row gap-2 mb-4">
               <div className="relative flex-1">
-                <ScanLine className="w-4 h-4 text-amber-600 absolute left-3 top-2.5" />
+                <ScanLine className="w-4 h-4 text-blue-600 absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={kunciBets}
@@ -821,10 +821,10 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
             )}
 
             {betsTerpilih && (
-              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+              <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/70 p-4">
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
-                  <QrCode className="w-4 h-4 text-amber-800" />
-                  <h4 className="text-xs font-bold text-amber-950">Rantai Ketertelusuran Batch {betsTerpilih.nomorBatch}</h4>
+                  <QrCode className="w-4 h-4 text-blue-800" />
+                  <h4 className="text-xs font-bold text-blue-950">Rantai Ketertelusuran Batch {betsTerpilih.nomorBatch}</h4>
                   <Badge tone={betsTerpilih.statusRecall.startsWith('Aman') ? 'emerald' : 'rose'}>
                     {betsTerpilih.statusRecall}
                   </Badge>
@@ -841,17 +841,17 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
                     ['Unit Serial Terkait', `${unitPerBets(betsTerpilih.nomorBatch).length} unit`]
                   ].map(([label, nilai]) => (
                     <div key={label}>
-                      <div className="text-2xs font-semibold text-amber-800">{label}</div>
+                      <div className="text-2xs font-semibold text-blue-800">{label}</div>
                       <div className="text-slate-900 font-semibold mt-0.5">{nilai}</div>
                     </div>
                   ))}
                 </div>
                 {betsTerpilih.fasyankesPenerima.length > 0 && (
-                  <div className="mt-3 pt-2 border-t border-amber-200/70">
-                    <div className="text-2xs font-bold text-amber-950 mb-1">Fasyankes Penerima Batch Ini:</div>
+                  <div className="mt-3 pt-2 border-t border-blue-200/70">
+                    <div className="text-2xs font-bold text-blue-950 mb-1">Fasyankes Penerima Batch Ini:</div>
                     <ul className="space-y-0.5">
                       {betsTerpilih.fasyankesPenerima.map((f) => (
-                        <li key={f.nomorSuratJalan} className="text-xs text-amber-950 flex items-center gap-2">
+                        <li key={f.nomorSuratJalan} className="text-xs text-blue-950 flex items-center gap-2">
                           <ArrowRight className="w-3 h-3" />
                           <span>{f.nama} · Surat Jalan {f.nomorSuratJalan} · {formatTanggal(f.tanggalKirim)} · {f.jumlah} unit</span>
                         </li>
@@ -886,7 +886,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
                         }}
                         className="hover:bg-slate-50 cursor-pointer"
                       >
-                        <td className="py-3 px-4 font-mono font-bold text-amber-900">{u.nomorSerial}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-blue-900">{u.nomorSerial}</td>
                         <td className="py-3 px-4 font-mono text-slate-600">{u.nomorBatch}</td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900">{u.namaAlkes}</div>
@@ -937,7 +937,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
                     const sisaPM = selisihHari(g.jadwalPemeliharaanBerikutnya, dariAcuan);
                     return (
                       <tr key={g.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-mono font-bold text-amber-900">{g.nomorSerial}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-blue-900">{g.nomorSerial}</td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900">{g.namaAlkes}</div>
                           <div className="text-2xs text-slate-500">{namaPelanggan(g.pelangganId)}</div>
@@ -1224,7 +1224,7 @@ export default function StokFefoTab({ currentRole, dariAcuan, onPerubahanData }:
                 type="button"
                 onClick={() => setTabDetailUnit(id)}
                 className={`pb-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  tabDetailUnit === id ? 'border-amber-600 text-amber-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  tabDetailUnit === id ? 'border-blue-600 text-blue-800' : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <Ikon className="w-3.5 h-3.5" />

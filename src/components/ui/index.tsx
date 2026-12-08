@@ -151,7 +151,7 @@ export const labelClass = 'block font-semibold text-slate-700 mb-1 text-xs';
 export const tombolPrimer =
   'px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap';
 export const tombolPrimerGudang =
-  'px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap';
+  'px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap';
 export const tombolSekunder =
   'px-4 py-2 border border-slate-300 rounded-lg text-xs text-slate-700 hover:bg-slate-100 cursor-pointer';
 export const tombolBahaya =

@@ -566,7 +566,7 @@ export default function KarantinaRecallTab({ currentRole, dariAcuan, onPerubahan
               >
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-900 border border-blue-200">
                       {rec.nomorRecall}
                     </span>
                     <span className="font-bold text-sm text-slate-900">{rec.namaAlkes}</span>

@@ -59,6 +59,9 @@ describe('Navigasi Gudang setelah pengarsipan Dasbor dan Kemenkes RI', () => {
     expect(html).not.toContain('Dasbor');
     expect(html).not.toContain('Kemenkes');
     expect(html).toContain('11 kelompok kerja');
+    expect(html).toMatch(/class="[^"]*border-blue-600 text-blue-800 font-bold[^"]*"[^>]*>[\s\S]*?Struktur Gudang &amp; Bin/);
+    expect(html).not.toContain('border-amber-600');
+    expect(html).toContain('bg-blue-100 text-blue-900');
     expect(muatDasbor).not.toHaveBeenCalled();
     expect(muatKemenkes).not.toHaveBeenCalled();
   });

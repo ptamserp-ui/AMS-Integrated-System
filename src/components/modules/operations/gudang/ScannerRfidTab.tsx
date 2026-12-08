@@ -460,12 +460,12 @@ export default function ScannerRfidTab({ currentRole, dariAcuan, onPerubahanData
               </div>
 
               {form.mode === 'Pemindahan Rak' && (
-                <label className="flex items-center gap-1.5 text-2xs text-amber-900 font-semibold cursor-pointer bg-amber-50 p-2 rounded-lg border border-amber-200">
+                <label className="flex items-center gap-1.5 text-2xs text-blue-900 font-semibold cursor-pointer bg-blue-50 p-2 rounded-lg border border-blue-200">
                   <input
                     type="checkbox"
                     checked={form.eksekusiPindahRak}
                     onChange={(e) => setForm({ ...form, eksekusiPindahRak: e.target.checked })}
-                    className="rounded border-amber-400"
+                    className="rounded border-blue-400"
                   />
                   Sekaligus pindahkan kartu stok &amp; tulis rantai hash pergerakan
                 </label>
@@ -567,7 +567,7 @@ export default function ScannerRfidTab({ currentRole, dariAcuan, onPerubahanData
                   <td className="py-3 px-3.5">
                     <div className="font-semibold text-slate-800">{k.perangkat}</div>
                     <div className="text-2xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                      <Radio className="w-3 h-3 text-amber-600" />
+                      <Radio className="w-3 h-3 text-blue-600" />
                       <span>{k.tipePerangkat}</span>
                       <span>•</span>
                       <span className="font-mono font-bold">{k.protokol}</span>
@@ -579,7 +579,7 @@ export default function ScannerRfidTab({ currentRole, dariAcuan, onPerubahanData
                   </td>
                   <td className="py-3 px-3.5">
                     <div className="text-slate-900 font-medium">{k.produkDipindai}</div>
-                    <div className="font-mono text-2xs font-bold text-amber-900">{k.nomorBatch}</div>
+                    <div className="font-mono text-2xs font-bold text-blue-900">{k.nomorBatch}</div>
                   </td>
                   <td className="py-3 px-3.5 font-mono font-bold tabular-nums text-slate-900">
                     {k.jumlah}

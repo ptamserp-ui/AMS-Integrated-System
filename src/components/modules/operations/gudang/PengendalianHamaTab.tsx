@@ -105,7 +105,7 @@ export default function PengendalianHamaTab({ dariAcuan, onPerubahanData }: Prop
           label="Total Inspeksi Sanitasi & Hama"
           value={pestList.length}
           hint="Rekam pemeriksaan area gudang & ruang bongkar muat"
-          tone="amber"
+          tone="blue"
         />
         <Stat
           label="Area Bebas Hama"

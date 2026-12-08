@@ -307,7 +307,7 @@ export default function StrukturGudangTab({ onPerubahanData }: Props) {
           label="Unit Gudang Aktif"
           value={`${gudangList.filter((g) => g.isActive).length} / ${gudangList.length}`}
           hint="Utama, Cold Room, Karantina, Retur & Bad Stock"
-          tone="amber"
+          tone="blue"
         />
         <Stat
           label="Lokasi Bin Terpetakan"
@@ -465,7 +465,7 @@ export default function StrukturGudangTab({ onPerubahanData }: Props) {
                 return (
                   <tr key={b.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4">
-                      <div className="font-mono font-bold text-amber-900">{kodeBinDariLokasi(b)}</div>
+                      <div className="font-mono font-bold text-blue-900">{kodeBinDariLokasi(b)}</div>
                       <div className="text-2xs font-mono text-slate-500">{b.id}</div>
                     </td>
                     <td className="py-3 px-4">
@@ -673,7 +673,7 @@ export default function StrukturGudangTab({ onPerubahanData }: Props) {
               className={`rounded-xl border p-3 leading-relaxed ${
                 hasilSimulasi.penolakan
                   ? 'border-rose-200 bg-rose-50 text-rose-900'
-                  : 'border-amber-200 bg-amber-50 text-amber-950'
+                  : 'border-blue-200 bg-blue-50 text-blue-950'
               }`}
             >
               <div className="flex items-center gap-1.5 font-bold mb-1">
