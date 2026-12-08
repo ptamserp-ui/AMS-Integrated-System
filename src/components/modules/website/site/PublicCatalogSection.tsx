@@ -85,9 +85,22 @@ export interface PropsKatalogProduk {
   onOpenCartDrawer?: (step?: 'cart' | 'checkout') => void;
 }
 
-type FilterKetersediaan = 'semua' | 'stok_tersedia' | 'nie_aktif' | 'harga_tercantum';
-type UrutanProduk = 'unggulan' | 'stok_terbanyak' | 'nama_az' | 'nama_za' | 'merek_az' | 'harga_naik' | 'harga_turun';
+export type FilterKetersediaan = 'stok_tersedia' | 'nie_aktif' | 'tkdn_tersedia' | 'harga_tercantum';
+export type UrutanProduk = 'unggulan' | 'stok_terbanyak' | 'nama_az' | 'nama_za' | 'merek_az' | 'harga_naik' | 'harga_turun';
 type ModeTampilan = 'grid' | 'tabel';
+
+export interface ParameterFilterKatalog {
+  kategoriTerpilih: string[];
+  merekTerpilih: string[];
+  satuanTerpilih: string[];
+  ketersediaanTerpilih: FilterKetersediaan[];
+  kataKunci: string;
+  hargaMinimum: string;
+  hargaMaksimum: string;
+  beratMinimum: string;
+  beratMaksimum: string;
+  urutan: UrutanProduk;
+}
 
 function beratProduk(produk: ProdukWebsite): number[] {
   const pilihan = produk.varianSku?.length ? produk.varianSku : [produk];
@@ -95,6 +108,17 @@ function beratProduk(produk: ProdukWebsite): number[] {
     const berat = beratPengirimanItem(item);
     return berat === undefined ? [] : [berat];
   });
+}
+
+export function hargaKatalogProduk(produk: ProdukWebsite): number[] {
+  const pilihan = produk.varianSku?.length ? produk.varianSku : [produk];
+  const hasil = pilihan.flatMap((item) => {
+    const harga = hargaProdukEcommerce(item);
+    return harga === undefined ? [] : [harga];
+  });
+  if (hasil.length > 0) return hasil;
+  const hargaInduk = hargaProdukEcommerce(produk);
+  return hargaInduk === undefined ? [] : [hargaInduk];
 }
 
 function satuanProduk(produk: ProdukWebsite): string[] {
@@ -108,6 +132,123 @@ function satuanProduk(produk: ProdukWebsite): string[] {
         .filter(Boolean)
     )
   );
+}
+
+function punyaTkdn(produk: ProdukWebsite): boolean {
+  const nilai = [produk.tkdn, ...(produk.varianSku ?? []).map((v) => v.tkdn)];
+  return nilai.some((item) => Boolean(item && item.trim() !== '' && item.trim() !== '-'));
+}
+
+function parseAngkaFilter(nilai: string): number | undefined {
+  const bersih = nilai.trim().replace(/[.\s,]/g, '');
+  if (!bersih) return undefined;
+  if (!/^\d+$/.test(bersih)) return Number.NaN;
+  const angka = Number(bersih);
+  return Number.isSafeInteger(angka) && angka >= 0 ? angka : Number.NaN;
+}
+
+function cocokRentangAngka(nilaiList: number[], minStr: string, maxStr: string): boolean {
+  if (!minStr.trim() && !maxStr.trim()) return true;
+  const min = minStr.trim() ? parseAngkaFilter(minStr) : 0;
+  const max = maxStr.trim() ? parseAngkaFilter(maxStr) : Number.MAX_SAFE_INTEGER;
+  if (min === undefined || max === undefined || Number.isNaN(min) || Number.isNaN(max) || max < min) {
+    return false;
+  }
+  return nilaiList.some((nilai) => nilai >= min && nilai <= max);
+}
+
+function rentangAngkaTidakValid(minStr: string, maxStr: string): boolean {
+  if (!minStr.trim() && !maxStr.trim()) return false;
+  const min = minStr.trim() ? parseAngkaFilter(minStr) : 0;
+  const max = maxStr.trim() ? parseAngkaFilter(maxStr) : Number.MAX_SAFE_INTEGER;
+  return min === undefined || max === undefined || Number.isNaN(min) || Number.isNaN(max) || max < min;
+}
+
+export function saringDanUrutkanProdukKatalog(
+  semua: ProdukWebsite[],
+  params: ParameterFilterKatalog,
+  opsi?: { modeRingkas?: boolean; abaikanFaset?: 'kategori' | 'merek' | 'satuan' | 'ketersediaan' }
+): ProdukWebsite[] {
+  const modeRingkas = opsi?.modeRingkas ?? false;
+  const abaikan = opsi?.abaikanFaset;
+
+  const tersaring = semua.filter((p) => {
+    if (
+      abaikan !== 'kategori' &&
+      params.kategoriTerpilih.length > 0 &&
+      !params.kategoriTerpilih.some((kat) => cocokKategoriProduk(p, kat))
+    ) {
+      return false;
+    }
+
+    if (!modeRingkas) {
+      if (
+        abaikan !== 'merek' &&
+        params.merekTerpilih.length > 0 &&
+        !params.merekTerpilih.includes(p.produsen)
+      ) {
+        return false;
+      }
+
+      if (abaikan !== 'satuan' && params.satuanTerpilih.length > 0) {
+        const daftarSatuanItem = satuanProduk(p).map((s) => s.toLowerCase());
+        if (!params.satuanTerpilih.some((s) => daftarSatuanItem.includes(s))) {
+          return false;
+        }
+      }
+
+      if (abaikan !== 'ketersediaan' && params.ketersediaanTerpilih.length > 0) {
+        for (const syarat of params.ketersediaanTerpilih) {
+          if (syarat === 'stok_tersedia' && !(typeof p.stokTersedia === 'number' && p.stokTersedia > 0)) {
+            return false;
+          }
+          if (syarat === 'nie_aktif' && !(adalahNieTerdaftar(p.nomorIzinEdar) && p.statusIzinEdar === 'Aktif')) {
+            return false;
+          }
+          if (syarat === 'tkdn_tersedia' && !punyaTkdn(p)) {
+            return false;
+          }
+          if (syarat === 'harga_tercantum' && hargaKatalogProduk(p).length === 0) {
+            return false;
+          }
+        }
+      }
+
+      if (!cocokRentangAngka(hargaKatalogProduk(p), params.hargaMinimum, params.hargaMaksimum)) {
+        return false;
+      }
+
+      if (!cocokRentangAngka(beratProduk(p), params.beratMinimum, params.beratMaksimum)) {
+        return false;
+      }
+    }
+
+    if (!cocokPencarianProduk(p, params.kataKunci)) return false;
+
+    return true;
+  });
+
+  if (modeRingkas || params.urutan === 'unggulan' || abaikan) return tersaring;
+
+  const salinan = [...tersaring];
+  if (params.urutan === 'stok_terbanyak') {
+    salinan.sort((a, b) => (b.stokTersedia ?? -1) - (a.stokTersedia ?? -1) || a.nama.localeCompare(b.nama, 'id'));
+  } else if (params.urutan === 'nama_az') {
+    salinan.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  } else if (params.urutan === 'nama_za') {
+    salinan.sort((a, b) => b.nama.localeCompare(a.nama, 'id'));
+  } else if (params.urutan === 'merek_az') {
+    salinan.sort((a, b) => a.produsen.localeCompare(b.produsen, 'id') || a.nama.localeCompare(b.nama, 'id'));
+  } else if (params.urutan === 'harga_naik' || params.urutan === 'harga_turun') {
+    salinan.sort((a, b) => {
+      const hargaA = hargaKatalogProduk(a);
+      const hargaB = hargaKatalogProduk(b);
+      if (!hargaA.length || !hargaB.length) return Number(!hargaA.length) - Number(!hargaB.length);
+      const beda = Math.min(...hargaA) - Math.min(...hargaB);
+      return (params.urutan === 'harga_naik' ? beda : -beda) || a.nama.localeCompare(b.nama, 'id');
+    });
+  }
+  return salinan;
 }
 
 const WADAH = 'mx-auto w-full max-w-[1440px] px-4 sm:px-6';
@@ -360,11 +501,14 @@ export function SeksiProdukPublik({
     return cocokGrup ? cocokGrup.label : kunci;
   };
 
-  const [kategori, setKategori] = useState<string>(() => resolusiKategoriAwal(kategoriAktif));
+  const [kategoriTerpilih, setKategoriTerpilih] = useState<string[]>(() => {
+    const awal = resolusiKategoriAwal(kategoriAktif);
+    return awal === 'Semua' ? [] : [awal];
+  });
   const [kataKunci, setKataKunci] = useState(kataKunciAwal);
   const [merekTerpilih, setMerekTerpilih] = useState<string[]>([]);
   const [satuanTerpilih, setSatuanTerpilih] = useState<string[]>([]);
-  const [ketersediaanFilter, setKetersediaanFilter] = useState<FilterKetersediaan>('semua');
+  const [ketersediaanTerpilih, setKetersediaanTerpilih] = useState<FilterKetersediaan[]>([]);
   const [urutan, setUrutan] = useState<UrutanProduk>('unggulan');
   const [hargaMinimum, setHargaMinimum] = useState('');
   const [hargaMaksimum, setHargaMaksimum] = useState('');
@@ -377,8 +521,9 @@ export function SeksiProdukPublik({
   const [filterMobileTerbuka, setFilterMobileTerbuka] = useState(false);
 
   useEffect(() => {
-    setKategori(resolusiKategoriAwal(kategoriAktif));
-  }, [kategoriAktif, semua.length]);
+    const hasil = resolusiKategoriAwal(kategoriAktif);
+    setKategoriTerpilih(hasil === 'Semua' ? [] : [hasil]);
+  }, [kategoriAktif]);
 
   useEffect(() => {
     if (kataKunciAwal) setKataKunci(kataKunciAwal);
@@ -386,36 +531,92 @@ export function SeksiProdukPublik({
 
   useEffect(() => {
     setHalaman(1);
-  }, [kategori, kataKunci, merekTerpilih, satuanTerpilih, ketersediaanFilter, urutan, hargaMinimum, hargaMaksimum, beratMinimum, beratMaksimum]);
+  }, [kategoriTerpilih, kataKunci, merekTerpilih, satuanTerpilih, ketersediaanTerpilih, urutan, hargaMinimum, hargaMaksimum, beratMinimum, beratMaksimum]);
+
+  const parameterFilter = useMemo<ParameterFilterKatalog>(() => ({
+    kategoriTerpilih,
+    merekTerpilih,
+    satuanTerpilih,
+    ketersediaanTerpilih,
+    kataKunci,
+    hargaMinimum,
+    hargaMaksimum,
+    beratMinimum,
+    beratMaksimum,
+    urutan
+  }), [kategoriTerpilih, merekTerpilih, satuanTerpilih, ketersediaanTerpilih, kataKunci, hargaMinimum, hargaMaksimum, beratMinimum, beratMaksimum, urutan]);
+
+  const hasilFilter = useMemo(
+    () => saringDanUrutkanProdukKatalog(semua, parameterFilter, { modeRingkas }),
+    [semua, parameterFilter, modeRingkas]
+  );
+
+  const kandidatKategori = useMemo(
+    () => saringDanUrutkanProdukKatalog(semua, parameterFilter, { modeRingkas, abaikanFaset: 'kategori' }),
+    [semua, parameterFilter, modeRingkas]
+  );
+
+  const kandidatMerek = useMemo(
+    () => saringDanUrutkanProdukKatalog(semua, parameterFilter, { modeRingkas, abaikanFaset: 'merek' }),
+    [semua, parameterFilter, modeRingkas]
+  );
+
+  const kandidatSatuan = useMemo(
+    () => saringDanUrutkanProdukKatalog(semua, parameterFilter, { modeRingkas, abaikanFaset: 'satuan' }),
+    [semua, parameterFilter, modeRingkas]
+  );
+
+  const kandidatKetersediaan = useMemo(
+    () => saringDanUrutkanProdukKatalog(semua, parameterFilter, { modeRingkas, abaikanFaset: 'ketersediaan' }),
+    [semua, parameterFilter, modeRingkas]
+  );
+
+  const kategoriDenganJumlah = useMemo(
+    () => kategoriTersedia.map((k) => ({
+      label: k.label,
+      jumlah: kandidatKategori.filter((p) => cocokKategoriProduk(p, k.label)).length
+    })),
+    [kategoriTersedia, kandidatKategori]
+  );
 
   const daftarMerek = useMemo(() => {
-    const peta = new Map<string, number>();
-    semua.forEach((p) => {
+    const semuaMerek = Array.from(new Set(semua.map((p) => p.produsen).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'id'));
+    const petaJumlah = new Map<string, number>();
+    kandidatMerek.forEach((p) => {
       if (!p.produsen) return;
-      peta.set(p.produsen, (peta.get(p.produsen) ?? 0) + 1);
+      petaJumlah.set(p.produsen, (petaJumlah.get(p.produsen) ?? 0) + 1);
     });
-    return Array.from(peta.entries())
-      .sort((a, b) => a[0].localeCompare(b[0], 'id'))
-      .map(([nama, jumlah]) => ({ nama, jumlah }));
-  }, [semua]);
+    return semuaMerek.map((nama) => ({ nama, jumlah: petaJumlah.get(nama) ?? 0 }));
+  }, [semua, kandidatMerek]);
 
   const daftarSatuan = useMemo(() => {
-    const peta = new Map<string, number>();
+    const petaTotal = new Map<string, number>();
     semua.forEach((p) => {
       satuanProduk(p).forEach((s) => {
         const kunci = s.toLowerCase();
-        peta.set(kunci, (peta.get(kunci) ?? 0) + 1);
+        petaTotal.set(kunci, (petaTotal.get(kunci) ?? 0) + 1);
       });
     });
-    return Array.from(peta.entries())
+    const petaAktif = new Map<string, number>();
+    kandidatSatuan.forEach((p) => {
+      satuanProduk(p).forEach((s) => {
+        const kunci = s.toLowerCase();
+        petaAktif.set(kunci, (petaAktif.get(kunci) ?? 0) + 1);
+      });
+    });
+    return Array.from(petaTotal.entries())
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'id'))
-      .map(([label, jumlah]) => ({ label, jumlah }));
+      .map(([label]) => ({ label, jumlah: petaAktif.get(label) ?? 0 }));
+  }, [semua, kandidatSatuan]);
+
+  const rentangHargaKatalog = useMemo(() => {
+    const semuaHarga = semua.flatMap((p) => hargaKatalogProduk(p));
+    if (semuaHarga.length === 0) return undefined;
+    return { min: Math.min(...semuaHarga), max: Math.max(...semuaHarga) };
   }, [semua]);
 
-  const hargaTertinggiKatalog = useMemo(() => {
-    const semuaHarga = semua.flatMap((p) => hargaJualProduk(p));
-    return semuaHarga.length > 0 ? Math.max(...semuaHarga) : undefined;
-  }, [semua]);
+  const adaDataBerat = useMemo(() => semua.some((p) => beratProduk(p).length > 0), [semua]);
 
   const statistikKatalog = useMemo(() => {
     const siapKirim = semua.filter((p) => typeof p.stokTersedia === 'number' && p.stokTersedia > 0).length;
@@ -429,11 +630,25 @@ export function SeksiProdukPublik({
     };
   }, [semua, kategoriTersedia.length, daftarMerek.length]);
 
-  const pilihKategori = (baru: string) => {
-    setKategori(baru);
+  const pilihKategoriTunggal = (baru: string) => {
+    const berikutnya = baru === 'Semua' ? [] : [baru];
+    setKategoriTerpilih(berikutnya);
     if (!modeRingkas && onPilihKategori) {
-      onPilihKategori(baru === 'Semua' ? undefined : baru);
+      onPilihKategori(berikutnya.length === 1 ? berikutnya[0] : undefined);
     }
+  };
+
+  const toggleKategori = (target: string) => {
+    setKategoriTerpilih((prev) => {
+      const sudahAda = prev.some((k) => cocokKategoriProduk({ kategori: k }, target));
+      const berikutnya = sudahAda
+        ? prev.filter((k) => !cocokKategoriProduk({ kategori: k }, target))
+        : [...prev, target];
+      if (!modeRingkas && onPilihKategori) {
+        onPilihKategori(berikutnya.length === 1 ? berikutnya[0] : undefined);
+      }
+      return berikutnya;
+    });
   };
 
   const toggleMerek = (merek: string) => {
@@ -448,12 +663,18 @@ export function SeksiProdukPublik({
     );
   };
 
+  const toggleKetersediaan = (opsi: FilterKetersediaan) => {
+    setKetersediaanTerpilih((prev) =>
+      prev.includes(opsi) ? prev.filter((item) => item !== opsi) : [...prev, opsi]
+    );
+  };
+
   const resetSemuaFilter = () => {
-    setKategori('Semua');
+    setKategoriTerpilih([]);
     setKataKunci('');
     setMerekTerpilih([]);
     setSatuanTerpilih([]);
-    setKetersediaanFilter('semua');
+    setKetersediaanTerpilih([]);
     setUrutan('unggulan');
     setHargaMinimum('');
     setHargaMaksimum('');
@@ -463,67 +684,6 @@ export function SeksiProdukPublik({
       onPilihKategori(undefined);
     }
   };
-
-  const hasilFilter = useMemo(() => {
-    const tersaring = semua.filter((p) => {
-      if (kategori !== 'Semua' && !cocokKategoriProduk(p, kategori)) return false;
-      if (!modeRingkas && merekTerpilih.length > 0 && !merekTerpilih.includes(p.produsen)) return false;
-      if (!modeRingkas && satuanTerpilih.length > 0) {
-        const daftarSatuanItem = satuanProduk(p).map((s) => s.toLowerCase());
-        if (!satuanTerpilih.some((s) => daftarSatuanItem.includes(s))) return false;
-      }
-
-      if (!modeRingkas) {
-        if (ketersediaanFilter === 'stok_tersedia' && !(typeof p.stokTersedia === 'number' && p.stokTersedia > 0)) {
-          return false;
-        }
-        if (ketersediaanFilter === 'nie_aktif' && !(adalahNieTerdaftar(p.nomorIzinEdar) && p.statusIzinEdar === 'Aktif')) {
-          return false;
-        }
-        if (ketersediaanFilter === 'harga_tercantum' && !punyaHargaNominal(p.hargaTayang)) {
-          return false;
-        }
-        if (hargaMinimum || hargaMaksimum) {
-          const min = hargaMinimum ? Number(hargaMinimum) : 0;
-          const max = hargaMaksimum ? Number(hargaMaksimum) : Number.MAX_SAFE_INTEGER;
-          if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 0 || max < min ||
-              !hargaJualProduk(p).some((harga) => harga >= min && harga <= max)) return false;
-        }
-        if (beratMinimum || beratMaksimum) {
-          const min = beratMinimum ? Number(beratMinimum) : 0;
-          const max = beratMaksimum ? Number(beratMaksimum) : Number.MAX_SAFE_INTEGER;
-          if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 0 || max < min ||
-              !beratProduk(p).some((berat) => berat >= min && berat <= max)) return false;
-        }
-      }
-
-      if (!cocokPencarianProduk(p, kataKunci)) return false;
-
-      return true;
-    });
-
-    if (modeRingkas || urutan === 'unggulan') return tersaring;
-
-    const salinan = [...tersaring];
-    if (urutan === 'stok_terbanyak') {
-      salinan.sort((a, b) => (b.stokTersedia ?? -1) - (a.stokTersedia ?? -1) || a.nama.localeCompare(b.nama, 'id'));
-    } else if (urutan === 'nama_az') {
-      salinan.sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-    } else if (urutan === 'nama_za') {
-      salinan.sort((a, b) => b.nama.localeCompare(a.nama, 'id'));
-    } else if (urutan === 'merek_az') {
-      salinan.sort((a, b) => a.produsen.localeCompare(b.produsen, 'id') || a.nama.localeCompare(b.nama, 'id'));
-    } else if (urutan === 'harga_naik' || urutan === 'harga_turun') {
-      salinan.sort((a, b) => {
-        const hargaA = hargaJualProduk(a);
-        const hargaB = hargaJualProduk(b);
-        if (!hargaA.length || !hargaB.length) return Number(!hargaA.length) - Number(!hargaB.length);
-        const beda = Math.min(...hargaA) - Math.min(...hargaB);
-        return (urutan === 'harga_naik' ? beda : -beda) || a.nama.localeCompare(b.nama, 'id');
-      });
-    }
-    return salinan;
-  }, [semua, kategori, merekTerpilih, satuanTerpilih, ketersediaanFilter, kataKunci, urutan, modeRingkas, hargaMinimum, hargaMaksimum, beratMinimum, beratMaksimum]);
 
   const halamanKatalog = useMemo(
     () => paginasiKatalog(hasilFilter, halaman, PRODUK_PER_HALAMAN),
@@ -542,32 +702,31 @@ export function SeksiProdukPublik({
   );
 
   const jumlahFilterAktif =
-    (kategori !== 'Semua' ? 1 : 0) +
+    kategoriTerpilih.length +
     (kataKunci.trim() !== '' ? 1 : 0) +
     merekTerpilih.length +
     satuanTerpilih.length +
-    (ketersediaanFilter !== 'semua' ? 1 : 0) +
-    (hargaMinimum !== '' || hargaMaksimum !== '' ? 1 : 0) +
-    (beratMinimum !== '' || beratMaksimum !== '' ? 1 : 0);
+    ketersediaanTerpilih.length +
+    (hargaMinimum.trim() !== '' || hargaMaksimum.trim() !== '' ? 1 : 0) +
+    (beratMinimum.trim() !== '' || beratMaksimum.trim() !== '' ? 1 : 0);
 
   const adaFilterAktif = jumlahFilterAktif > 0;
-  const rentangHargaTidakValid = (hargaMinimum !== '' || hargaMaksimum !== '') &&
-    (!Number.isSafeInteger(hargaMinimum ? Number(hargaMinimum) : 0) ||
-      !Number.isSafeInteger(hargaMaksimum ? Number(hargaMaksimum) : Number.MAX_SAFE_INTEGER) ||
-      Number(hargaMinimum || 0) < 0 ||
-      Number(hargaMaksimum || Number.MAX_SAFE_INTEGER) < Number(hargaMinimum || 0));
-  const rentangBeratTidakValid = (beratMinimum !== '' || beratMaksimum !== '') &&
-    (!Number.isSafeInteger(beratMinimum ? Number(beratMinimum) : 0) ||
-      !Number.isSafeInteger(beratMaksimum ? Number(beratMaksimum) : Number.MAX_SAFE_INTEGER) ||
-      Number(beratMinimum || 0) < 0 ||
-      Number(beratMaksimum || Number.MAX_SAFE_INTEGER) < Number(beratMinimum || 0));
+  const rentangHargaTidakValid = rentangAngkaTidakValid(hargaMinimum, hargaMaksimum);
+  const rentangBeratTidakValid = rentangAngkaTidakValid(beratMinimum, beratMaksimum);
 
   const labelKetersediaan: Record<FilterKetersediaan, string> = {
-    semua: t('Semua'),
     stok_tersedia: t('Stok Siap Kirim'),
     nie_aktif: t('NIE Kemenkes Aktif'),
+    tkdn_tersedia: t('Ber-TKDN'),
     harga_tercantum: t('Harga Katalog Tercantum')
   };
+
+  const jumlahKetersediaan = useMemo<Record<FilterKetersediaan, number>>(() => ({
+    stok_tersedia: kandidatKetersediaan.filter((p) => typeof p.stokTersedia === 'number' && p.stokTersedia > 0).length,
+    nie_aktif: kandidatKetersediaan.filter((p) => adalahNieTerdaftar(p.nomorIzinEdar) && p.statusIzinEdar === 'Aktif').length,
+    tkdn_tersedia: kandidatKetersediaan.filter((p) => punyaTkdn(p)).length,
+    harga_tercantum: kandidatKetersediaan.filter((p) => hargaKatalogProduk(p).length > 0).length
+  }), [kandidatKetersediaan]);
 
   const nomorWaKontak = (cfg.kontak.whatsapp || '').replace(/[^0-9]/g, '');
 
@@ -666,31 +825,43 @@ export function SeksiProdukPublik({
         </div>
       </div>
 
-      {/* 2. Kategori (Radio list scrollable) */}
+      {/* 2. Kategori (Multi-select checkbox) */}
       <div className="py-4">
-        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Kategori')}</h4>
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h4 className="text-xs font-bold text-slate-900">{t('Kategori')}</h4>
+          {kategoriTerpilih.length > 0 && (
+            <button
+              type="button"
+              onClick={() => pilihKategoriTunggal('Semua')}
+              className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+            >
+              {t('Reset')}
+            </button>
+          )}
+        </div>
         <div className="max-h-56 overflow-y-auto pr-1 space-y-1">
           <label
             className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-              kategori === 'Semua'
+              kategoriTerpilih.length === 0
                 ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
                 : 'text-slate-700 hover:bg-slate-50'
             }`}
           >
             <span className="flex items-center gap-2 min-w-0">
               <input
-                type="radio"
-                name="filter-kategori-katalog"
-                checked={kategori === 'Semua'}
-                onChange={() => pilihKategori('Semua')}
-                className="accent-[var(--brand)] cursor-pointer shrink-0"
+                type="checkbox"
+                checked={kategoriTerpilih.length === 0}
+                onChange={() => pilihKategoriTunggal('Semua')}
+                className="rounded accent-[var(--brand)] cursor-pointer shrink-0"
               />
               <span className="truncate">{t('Semua Kategori')}</span>
             </span>
-            <span className="text-2xs tabular-nums text-slate-400 shrink-0">{semua.length}</span>
+            <span className="text-2xs tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
+              {kandidatKategori.length}
+            </span>
           </label>
-          {kategoriTersedia.map((k) => {
-            const aktif = cocokKategoriProduk({ kategori: k.label }, kategori) && kategori !== 'Semua';
+          {kategoriDenganJumlah.map((k) => {
+            const aktif = kategoriTerpilih.some((dipilih) => cocokKategoriProduk({ kategori: dipilih }, k.label));
             return (
               <label
                 key={k.label}
@@ -702,15 +873,16 @@ export function SeksiProdukPublik({
               >
                 <span className="flex items-center gap-2 min-w-0">
                   <input
-                    type="radio"
-                    name="filter-kategori-katalog"
+                    type="checkbox"
                     checked={aktif}
-                    onChange={() => pilihKategori(k.label)}
-                    className="accent-[var(--brand)] cursor-pointer shrink-0"
+                    onChange={() => toggleKategori(k.label)}
+                    className="rounded accent-[var(--brand)] cursor-pointer shrink-0"
                   />
                   <span className="truncate">{k.label}</span>
                 </span>
-                <span className="text-2xs tabular-nums text-slate-400 shrink-0">{k.jumlah}</span>
+                <span className="text-2xs tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
+                  {k.jumlah}
+                </span>
               </label>
             );
           })}
@@ -719,12 +891,25 @@ export function SeksiProdukPublik({
 
       {/* 3. Rentang Harga (Min / Max) */}
       <div className="py-4">
-        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Harga (Rp)')}</h4>
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h4 className="text-xs font-bold text-slate-900">{t('Harga (Rp)')}</h4>
+          {(hargaMinimum.trim() !== '' || hargaMaksimum.trim() !== '') && (
+            <button
+              type="button"
+              onClick={() => {
+                setHargaMinimum('');
+                setHargaMaksimum('');
+              }}
+              className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+            >
+              {t('Reset')}
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <input
-            type="number"
-            min="0"
-            step="1"
+            type="text"
+            inputMode="numeric"
             value={hargaMinimum}
             onChange={(event) => setHargaMinimum(event.currentTarget.value)}
             placeholder={t('Min')}
@@ -732,9 +917,8 @@ export function SeksiProdukPublik({
             className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
           />
           <input
-            type="number"
-            min="0"
-            step="1"
+            type="text"
+            inputMode="numeric"
             value={hargaMaksimum}
             onChange={(event) => setHargaMaksimum(event.currentTarget.value)}
             placeholder={t('Maks')}
@@ -742,9 +926,9 @@ export function SeksiProdukPublik({
             className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
           />
         </div>
-        {hargaTertinggiKatalog !== undefined ? (
+        {rentangHargaKatalog ? (
           <p className="mt-1.5 text-2xs text-slate-500 tabular-nums">
-            {t('Hingga')} {formatRupiah(hargaTertinggiKatalog)}
+            {formatRupiah(rentangHargaKatalog.min)} – {formatRupiah(rentangHargaKatalog.max)}
           </p>
         ) : (
           <p className="mt-1.5 text-2xs text-slate-500">
@@ -761,7 +945,18 @@ export function SeksiProdukPublik({
       {/* 4. Merek / Prinsipal (Multi-select checkbox) */}
       {daftarMerek.length > 0 && (
         <div className="py-4">
-          <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Merek / Prinsipal')}</h4>
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <h4 className="text-xs font-bold text-slate-900">{t('Merek / Prinsipal')}</h4>
+            {merekTerpilih.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMerekTerpilih([])}
+                className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+              >
+                {t('Reset')}
+              </button>
+            )}
+          </div>
           <div className="max-h-48 overflow-y-auto pr-1 space-y-1">
             {daftarMerek.map((m) => {
               const dipilih = merekTerpilih.includes(m.nama);
@@ -796,7 +991,18 @@ export function SeksiProdukPublik({
       {/* 5. Satuan / Kemasan (Multi-select checkbox) */}
       {daftarSatuan.length > 0 && (
         <div className="py-4">
-          <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Satuan / Kemasan')}</h4>
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <h4 className="text-xs font-bold text-slate-900">{t('Satuan / Kemasan')}</h4>
+            {satuanTerpilih.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSatuanTerpilih([])}
+                className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+              >
+                {t('Reset')}
+              </button>
+            )}
+          </div>
           <div className="max-h-40 overflow-y-auto pr-1 space-y-1">
             {daftarSatuan.map((s) => {
               const dipilih = satuanTerpilih.includes(s.label);
@@ -828,62 +1034,94 @@ export function SeksiProdukPublik({
         </div>
       )}
 
-      {/* 6. Berat Kemasan (gram) */}
-      <div className="py-4">
-        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Berat (gram)')}</h4>
-        <div className="grid grid-cols-2 gap-2">
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={beratMinimum}
-            onChange={(event) => setBeratMinimum(event.currentTarget.value)}
-            placeholder={t('Min')}
-            aria-label={t('Berat minimum (gram)')}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
-          />
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={beratMaksimum}
-            onChange={(event) => setBeratMaksimum(event.currentTarget.value)}
-            placeholder={t('Maks')}
-            aria-label={t('Berat maksimum (gram)')}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
-          />
+      {/* 6. Berat Kemasan (gram) — tampil otomatis jika katalog memiliki data berat */}
+      {adaDataBerat && (
+        <div className="py-4">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <h4 className="text-xs font-bold text-slate-900">{t('Berat (gram)')}</h4>
+            {(beratMinimum.trim() !== '' || beratMaksimum.trim() !== '') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBeratMinimum('');
+                  setBeratMaksimum('');
+                }}
+                className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+              >
+                {t('Reset')}
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={beratMinimum}
+              onChange={(event) => setBeratMinimum(event.currentTarget.value)}
+              placeholder={t('Min')}
+              aria-label={t('Berat minimum (gram)')}
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={beratMaksimum}
+              onChange={(event) => setBeratMaksimum(event.currentTarget.value)}
+              placeholder={t('Maks')}
+              aria-label={t('Berat maksimum (gram)')}
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-2.5 py-2 text-xs text-slate-900 focus:ring-2 focus:ring-[var(--brand)] focus:border-[var(--brand)] outline-none tabular-nums"
+            />
+          </div>
+          <p className="mt-1.5 text-2xs text-slate-500">{t('Berdasarkan berat kemasan terverifikasi.')}</p>
+          {rentangBeratTidakValid && (
+            <p role="alert" className="mt-1 text-2xs text-rose-700 font-medium">
+              {t('Rentang berat harus berupa bilangan bulat yang valid.')}
+            </p>
+          )}
         </div>
-        <p className="mt-1.5 text-2xs text-slate-500">{t('Berdasarkan berat kemasan terverifikasi.')}</p>
-        {rentangBeratTidakValid && (
-          <p role="alert" className="mt-1 text-2xs text-rose-700 font-medium">
-            {t('Rentang berat harus berupa bilangan bulat yang valid.')}
-          </p>
-        )}
-      </div>
+      )}
 
-      {/* 7. Ketersediaan */}
+      {/* 7. Ketersediaan & Sertifikasi (Multi-select checkbox) */}
       <div className="pt-4">
-        <h4 className="text-xs font-bold text-slate-900 mb-2.5">{t('Ketersediaan')}</h4>
-        <div className="space-y-1">
-          {(['semua', 'stok_tersedia', 'nie_aktif', 'harga_tercantum'] as FilterKetersediaan[]).map((opsi) => (
-            <label
-              key={opsi}
-              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-                ketersediaanFilter === opsi
-                  ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
-                  : 'text-slate-700 hover:bg-slate-50'
-              }`}
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h4 className="text-xs font-bold text-slate-900">{t('Ketersediaan & Sertifikasi')}</h4>
+          {ketersediaanTerpilih.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setKetersediaanTerpilih([])}
+              className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
             >
-              <input
-                type="radio"
-                name="filter-ketersediaan-katalog"
-                checked={ketersediaanFilter === opsi}
-                onChange={() => setKetersediaanFilter(opsi)}
-                className="accent-[var(--brand)] cursor-pointer shrink-0"
-              />
-              <span>{labelKetersediaan[opsi]}</span>
-            </label>
-          ))}
+              {t('Reset')}
+            </button>
+          )}
+        </div>
+        <div className="space-y-1">
+          {(['stok_tersedia', 'nie_aktif', 'tkdn_tersedia', 'harga_tercantum'] as FilterKetersediaan[]).map((opsi) => {
+            const dipilih = ketersediaanTerpilih.includes(opsi);
+            return (
+              <label
+                key={opsi}
+                className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                  dipilih
+                    ? 'bg-[color-mix(in_srgb,var(--brand)_10%,white)] text-[var(--brand)] font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={dipilih}
+                    onChange={() => toggleKetersediaan(opsi)}
+                    className="rounded accent-[var(--brand)] cursor-pointer shrink-0"
+                  />
+                  <span className="truncate">{labelKetersediaan[opsi]}</span>
+                </span>
+                <span className="text-2xs tabular-nums px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
+                  {jumlahKetersediaan[opsi]}
+                </span>
+              </label>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -1107,15 +1345,15 @@ export function SeksiProdukPublik({
             <span aria-hidden="true">›</span>
             <button
               type="button"
-              onClick={() => pilihKategori('Semua')}
-              className={kategori === 'Semua' ? 'font-semibold text-slate-800' : 'hover:text-[var(--brand)] transition-colors cursor-pointer'}
+              onClick={() => pilihKategoriTunggal('Semua')}
+              className={kategoriTerpilih.length === 0 ? 'font-semibold text-slate-800' : 'hover:text-[var(--brand)] transition-colors cursor-pointer'}
             >
               {t('Produk')}
             </button>
-            {kategori !== 'Semua' && (
+            {kategoriTerpilih.length > 0 && (
               <>
                 <span aria-hidden="true">›</span>
-                <span className="font-semibold text-slate-800">{kategori}</span>
+                <span className="font-semibold text-slate-800">{kategoriTerpilih.join(', ')}</span>
               </>
             )}
           </nav>
@@ -1130,7 +1368,7 @@ export function SeksiProdukPublik({
               </p>
             )}
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1 leading-tight">
-              {!modeRingkas && kategori !== 'Semua' ? kategori : cfg.produk.kepala.judul}
+              {!modeRingkas && kategoriTerpilih.length === 1 ? kategoriTerpilih[0] : cfg.produk.kepala.judul}
             </h2>
             {cfg.produk.kepala.subjudul && (
               <p className="text-sm text-slate-600 mt-2 leading-relaxed">
@@ -1142,7 +1380,7 @@ export function SeksiProdukPublik({
           {modeRingkas ? (
             <button
               type="button"
-              onClick={() => ke('produk', kategori === 'Semua' ? undefined : kategori)}
+              onClick={() => ke('produk', kategoriTerpilih.length === 1 ? kategoriTerpilih[0] : undefined)}
               className="inline-flex items-center gap-2 whitespace-nowrap px-4 py-2 rounded-full bg-white text-slate-800 hover:bg-slate-100 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer self-start sm:self-auto"
             >
               {t('Telusuri Seluruh Katalog')} ({semua.length})
@@ -1217,25 +1455,25 @@ export function SeksiProdukPublik({
             <div className="mt-6 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => pilihKategori('Semua')}
+                onClick={() => pilihKategoriTunggal('Semua')}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  kategori === 'Semua'
+                  kategoriTerpilih.length === 0
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
                 }`}
               >
                 {t('Semua Grup')}
-                <span className={`tabular-nums text-2xs ${kategori === 'Semua' ? 'text-slate-300' : 'text-slate-400'}`}>
+                <span className={`tabular-nums text-2xs ${kategoriTerpilih.length === 0 ? 'text-slate-300' : 'text-slate-400'}`}>
                   ({semua.length})
                 </span>
               </button>
               {kategoriTersedia.map((k) => {
-                const aktif = cocokKategoriProduk({ kategori: k.label }, kategori) && kategori !== 'Semua';
+                const aktif = kategoriTerpilih.some((dipilih) => cocokKategoriProduk({ kategori: dipilih }, k.label));
                 return (
                   <button
                     key={k.label}
                     type="button"
-                    onClick={() => pilihKategori(k.label)}
+                    onClick={() => toggleKategori(k.label)}
                     className={`inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       aktif
                         ? 'bg-[var(--brand)] text-white border-[var(--brand)]'
@@ -1374,16 +1612,17 @@ export function SeksiProdukPublik({
               {adaFilterAktif && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-bold text-slate-700">{t('Aktif')}:</span>
-                  {kategori !== 'Semua' && (
+                  {kategoriTerpilih.map((kat) => (
                     <button
+                      key={kat}
                       type="button"
-                      onClick={() => pilihKategori('Semua')}
+                      onClick={() => toggleKategori(kat)}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer"
                     >
-                      <span>{t('Kategori')}: {kategori}</span>
+                      <span>{t('Kategori')}: {kat}</span>
                       <X className="w-3 h-3" />
                     </button>
-                  )}
+                  ))}
                   {kataKunci.trim() !== '' && (
                     <button
                       type="button"
@@ -1416,7 +1655,7 @@ export function SeksiProdukPublik({
                       <X className="w-3 h-3" />
                     </button>
                   ))}
-                  {(hargaMinimum !== '' || hargaMaksimum !== '') && (
+                  {(hargaMinimum.trim() !== '' || hargaMaksimum.trim() !== '') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1426,13 +1665,18 @@ export function SeksiProdukPublik({
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer tabular-nums"
                     >
                       <span>
-                        {t('Harga')}: {hargaMinimum ? formatRupiah(Number(hargaMinimum)) : '0'} –{' '}
-                        {hargaMaksimum ? formatRupiah(Number(hargaMaksimum)) : '∞'}
+                        {t('Harga')}: {(() => {
+                          const minVal = parseAngkaFilter(hargaMinimum);
+                          const maxVal = parseAngkaFilter(hargaMaksimum);
+                          const minTeks = minVal !== undefined && !Number.isNaN(minVal) ? formatRupiah(minVal) : '0';
+                          const maxTeks = maxVal !== undefined && !Number.isNaN(maxVal) ? formatRupiah(maxVal) : '∞';
+                          return `${minTeks} – ${maxTeks}`;
+                        })()}
                       </span>
                       <X className="w-3 h-3" />
                     </button>
                   )}
-                  {(beratMinimum !== '' || beratMaksimum !== '') && (
+                  {(beratMinimum.trim() !== '' || beratMaksimum.trim() !== '') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1442,21 +1686,22 @@ export function SeksiProdukPublik({
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer tabular-nums"
                     >
                       <span>
-                        {t('Berat')}: {beratMinimum || '0'} – {beratMaksimum || '∞'} g
+                        {t('Berat')}: {beratMinimum.trim() || '0'} – {beratMaksimum.trim() || '∞'} g
                       </span>
                       <X className="w-3 h-3" />
                     </button>
                   )}
-                  {ketersediaanFilter !== 'semua' && (
+                  {ketersediaanTerpilih.map((opsi) => (
                     <button
+                      key={opsi}
                       type="button"
-                      onClick={() => setKetersediaanFilter('semua')}
+                      onClick={() => toggleKetersediaan(opsi)}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--brand)_12%,white)] text-[var(--brand)] font-semibold hover:bg-[color-mix(in_srgb,var(--brand)_20%,white)] transition-colors cursor-pointer"
                     >
-                      <span>{labelKetersediaan[ketersediaanFilter]}</span>
+                      <span>{labelKetersediaan[opsi]}</span>
                       <X className="w-3 h-3" />
                     </button>
-                  )}
+                  ))}
                   <button
                     type="button"
                     onClick={resetSemuaFilter}
@@ -1691,7 +1936,7 @@ export function SeksiProdukPublik({
             </div>
             <button
               type="button"
-              onClick={() => ke('produk', kategori === 'Semua' ? undefined : kategori)}
+              onClick={() => ke('produk', kategoriTerpilih.length === 1 ? kategoriTerpilih[0] : undefined)}
               className="inline-flex items-center justify-center gap-2 whitespace-nowrap px-5 py-2.5 rounded-full bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
             >
               {t('Buka Katalog Lengkap')}

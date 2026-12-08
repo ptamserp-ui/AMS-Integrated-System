@@ -15,7 +15,12 @@ import {
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { beratPengirimanItem, cocokPencarianProduk, paginasiKatalog, terapkanVarianProduk } from '../../src/utils/productCatalogPrimitives';
-import { SeksiProdukPublik } from '../../src/components/modules/website/site/PublicCatalogSection';
+import {
+  hargaKatalogProduk,
+  saringDanUrutkanProdukKatalog,
+  SeksiProdukPublik,
+  type ParameterFilterKatalog
+} from '../../src/components/modules/website/site/PublicCatalogSection';
 
 describe('katalog publik: pencarian dan halaman', () => {
   it('menemukan produk berdasarkan SKU dan model varian tanpa mengubah pencarian produk lama', () => {
@@ -72,10 +77,73 @@ describe('katalog publik: pencarian dan halaman', () => {
     expect(cleanHtml).toContain('Semua Kategori');
     expect(cleanHtml).toContain('Harga (Rp)');
     expect(cleanHtml).toContain('Satuan / Kemasan');
-    expect(cleanHtml).toContain('Berat (gram)');
+    expect(cleanHtml).toContain('Ketersediaan &amp; Sertifikasi');
+    expect(cleanHtml).toContain('Ber-TKDN');
     expect(cleanHtml).toContain('Kategori: BMHP');
     expect(cleanHtml).toContain('Hapus Semua');
     expect(cleanHtml).toContain('Lihat Produk');
+  });
+
+  it('mendukung filter multi-parameter (multi-kategori, multi-merek, multi-satuan, harga tayang, TKDN, dan urut harga)', () => {
+    const katalog = buatKatalogProdukDariDaftarHarga().map((p) => ({ ...p, isActive: true }));
+    const baseParams: ParameterFilterKatalog = {
+      kategoriTerpilih: [],
+      merekTerpilih: [],
+      satuanTerpilih: [],
+      ketersediaanTerpilih: [],
+      kataKunci: '',
+      hargaMinimum: '',
+      hargaMaksimum: '',
+      beratMinimum: '',
+      beratMaksimum: '',
+      urutan: 'unggulan'
+    };
+
+    // 1. Multi-select kategori: BMHP + Instrumen
+    const multiKat = saringDanUrutkanProdukKatalog(katalog, {
+      ...baseParams,
+      kategoriTerpilih: ['BMHP', 'Instrumen']
+    });
+    expect(multiKat.length).toBe(61 + 27);
+    expect(multiKat.every((p) => p.kategori === 'BMHP' || p.kategori === 'Instrumen')).toBe(true);
+
+    // 2. Kombinasi multi-parameter: Kategori + Merek + Satuan + Rentang Harga (hargaTayang) + TKDN + Harga Tercantum
+    const kombinasi = saringDanUrutkanProdukKatalog(katalog, {
+      ...baseParams,
+      kategoriTerpilih: ['BMHP', 'Alat'],
+      merekTerpilih: ['Remedi', 'HTL'],
+      satuanTerpilih: ['box', 'pack'],
+      ketersediaanTerpilih: ['tkdn_tersedia', 'harga_tercantum'],
+      hargaMinimum: '10.000',
+      hargaMaksimum: '300.000',
+      urutan: 'harga_naik'
+    });
+    expect(kombinasi.length).toBeGreaterThan(0);
+    for (const p of kombinasi) {
+      expect(['BMHP', 'Alat']).toContain(p.kategori);
+      expect(['Remedi', 'HTL']).toContain(p.produsen);
+      const satuanSemua = [p.satuan, ...(p.varianSku ?? []).map((v) => v.satuan)]
+        .map((s) => (s || '').toLowerCase())
+        .filter(Boolean);
+      expect(satuanSemua.some((s) => ['box', 'pack'].includes(s))).toBe(true);
+      const harga = hargaKatalogProduk(p);
+      expect(harga.some((h) => h >= 10000 && h <= 300000)).toBe(true);
+    }
+    // Pastikan urutan harga_naik benar-benar menaik
+    for (let i = 1; i < kombinasi.length; i++) {
+      const prevMin = Math.min(...hargaKatalogProduk(kombinasi[i - 1]!));
+      const currMin = Math.min(...hargaKatalogProduk(kombinasi[i]!));
+      expect(currMin).toBeGreaterThanOrEqual(prevMin);
+    }
+
+    // 3. Urutan harga_turun bekerja pada data hargaTayang
+    const turun = saringDanUrutkanProdukKatalog(katalog, {
+      ...baseParams,
+      urutan: 'harga_turun'
+    });
+    expect(Math.min(...hargaKatalogProduk(turun[0]!))).toBeGreaterThanOrEqual(
+      Math.min(...hargaKatalogProduk(turun[turun.length - 1]!))
+    );
   });
 });
 

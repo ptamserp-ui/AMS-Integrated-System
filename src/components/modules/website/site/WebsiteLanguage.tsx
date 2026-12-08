@@ -346,7 +346,10 @@ const translations: Record<string, string> = {
   'Lihat Produk': 'View Product',
   'Pesan via WhatsApp': 'Order via WhatsApp',
   'Harga': 'Price',
-  'Berat': 'Weight'
+  'Berat': 'Weight',
+  'Ketersediaan & Sertifikasi': 'Availability & Certification',
+  'Ber-TKDN': 'TKDN Listed',
+  'Reset': 'Reset'
 };
 
 const WebsiteLanguageContext = createContext<WebsiteLanguage>('id');
