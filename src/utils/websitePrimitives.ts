@@ -376,6 +376,8 @@ export const ECOMMERCE_DEFAULT: import('../types').PengaturanEcommerceWebsite = 
       keterangan: 'Pengambilan langsung di gudang pusat setelah pembayaran terverifikasi.'
     }
   ],
+  pajakPersen: 0,
+  kuponPromo: [],
   catatanCheckout: 'Pesanan penjualan langsung diproses oleh tim penjualan & gudang setelah pembayaran dikonfirmasi.'
 };
 
@@ -388,14 +390,20 @@ export function ecommerceEfektif(
       ...ECOMMERCE_DEFAULT,
       qrisMerchantNama: cfg?.identitas?.nama ? `${cfg.identitas.nama} (REMEDI)` : ECOMMERCE_DEFAULT.qrisMerchantNama,
       rekeningBank: ECOMMERCE_DEFAULT.rekeningBank.map((r) => ({ ...r })),
-      opsiPengiriman: ECOMMERCE_DEFAULT.opsiPengiriman.map((o) => ({ ...o }))
+      opsiPengiriman: ECOMMERCE_DEFAULT.opsiPengiriman.map((o) => ({ ...o })),
+      kuponPromo: []
     };
   }
+  const pajakPersen = typeof ec.pajakPersen === 'number' && Number.isFinite(ec.pajakPersen) && ec.pajakPersen >= 0 && ec.pajakPersen <= 100
+    ? ec.pajakPersen
+    : 0;
   return {
     ...ECOMMERCE_DEFAULT,
     ...ec,
+    pajakPersen,
     rekeningBank: Array.isArray(ec.rekeningBank) ? ec.rekeningBank : [],
-    opsiPengiriman: Array.isArray(ec.opsiPengiriman) ? ec.opsiPengiriman : []
+    opsiPengiriman: Array.isArray(ec.opsiPengiriman) ? ec.opsiPengiriman : [],
+    kuponPromo: Array.isArray(ec.kuponPromo) ? ec.kuponPromo : []
   };
 }
 

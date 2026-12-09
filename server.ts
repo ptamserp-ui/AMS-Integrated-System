@@ -47,7 +47,7 @@ import { bolehAjukanPO, bolehUbahStatusPO, buatPengajuanPO, statusPOBerikutnya, 
 import { ActiveDbDriver, PocketBaseArchiveConfig, ServerDbDriverManager } from './server/dbDriverManager';
 import { resolveFirebaseClientConfig, type FirebaseClientConfig } from './src/services/firebaseConfig';
 import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from './src/utils/identitasSinkronisasi';
-import { adalahKonfigurasiSitus } from './src/utils/websitePrimitives';
+import { adalahKonfigurasiSitus, ecommerceEfektif } from './src/utils/websitePrimitives';
 import type { PurchaseOrderAlkes, RoleDefinition } from './src/types/index';
 import { loadDeploymentEnv, resolveDeploymentEnvironment } from './server/envLoader';
 import { PostgresDataSyncStore } from './server/postgres/dataSyncStore';
@@ -62,7 +62,14 @@ import {
 } from './server/customerLegalPages';
 import { createCommerceCatalogRouter, PostgresCatalogProjection, SnapshotCatalogProjection } from './server/commerceCatalog';
 import { CartValidationError } from './server/commerceCart';
-import { buatPesananEcommerce, KUNCI_PESANAN_WEBSITE, perbaruiPesananEcommerce } from './server/commerceOrders';
+import {
+  buatPesananEcommerce,
+  hitungRingkasanCheckout,
+  konfirmasiPembayaranPembeli,
+  KUNCI_PESANAN_WEBSITE,
+  lacakPesananPublik,
+  perbaruiPesananEcommerce
+} from './server/commerceOrders';
 import type { PesananEcommerceWebsite, ProdukWebsite } from './src/types';
 import { buildExecutiveSummary, validExecutivePeriod } from './server/executiveOverview';
 import { validasiPenerimaanPO } from './server/penerimaanPO';
@@ -421,20 +428,117 @@ async function startServer() {
     process.env.APP_URL?.trim()
   ));
 
-  const storeCheckoutHits = new Map<string, { count: number; reset: number }>();
-  app.post('/api/store/checkout', requireCustomerOrigin(process.env.APP_URL?.trim()), express.json({ limit: '64kb' }), asyncHandler(async (req, res) => {
+  // Mutex serialisasi mutasi pesanan e-commerce agar transaksi & pembaruan paralel tidak saling menimpa
+  let storeOrdersQueue: Promise<unknown> = Promise.resolve();
+  const withStoreOrdersLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = storeOrdersQueue.then(fn, fn);
+    storeOrdersQueue = next.then(() => undefined, () => undefined);
+    return next;
+  };
+
+  const storePublicRateHits = new Map<string, { count: number; reset: number }>();
+  const checkStoreRateLimit = (req: express.Request, bucket: string, max: number, windowMs: number): boolean => {
     const now = Date.now();
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    let hit = storeCheckoutHits.get(ip);
+    const key = `${bucket}:${ip}`;
+    let hit = storePublicRateHits.get(key);
     if (!hit || hit.reset <= now) {
-      for (const [k, v] of storeCheckoutHits) if (v.reset <= now) storeCheckoutHits.delete(k);
-      hit = { count: 0, reset: now + 15 * 60 * 1000 };
-      storeCheckoutHits.set(ip, hit);
+      for (const [k, v] of storePublicRateHits) if (v.reset <= now) storePublicRateHits.delete(k);
+      hit = { count: 0, reset: now + windowMs };
+      storePublicRateHits.set(key, hit);
     }
-    if (hit.count >= 25) {
+    if (hit.count >= max) return false;
+    hit.count += 1;
+    return true;
+  };
+
+  app.post('/api/store/coupon/validate', requireCustomerOrigin(process.env.APP_URL?.trim()), express.json({ limit: '8kb' }), (req, res) => {
+    if (!checkStoreRateLimit(req, 'coupon', 40, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'RATE_LIMIT', pesan: 'Terlalu banyak percobaan kode promo. Coba lagi nanti.' });
+    }
+    const source = readCommerceSource();
+    if (!source || source.snapshot.isPublished !== true) {
+      return res.status(503).json({ error: 'STORE_UNAVAILABLE', pesan: 'Toko website belum diterbitkan.' });
+    }
+    const kode = typeof req.body?.kode === 'string' ? req.body.kode.trim() : '';
+    const subtotalIdr = typeof req.body?.subtotalIdr === 'number' && Number.isSafeInteger(req.body.subtotalIdr) && req.body.subtotalIdr >= 0
+      ? req.body.subtotalIdr
+      : -1;
+    const biayaPengirimanIdr = typeof req.body?.biayaPengirimanIdr === 'number' && Number.isSafeInteger(req.body.biayaPengirimanIdr) && req.body.biayaPengirimanIdr >= 0
+      ? req.body.biayaPengirimanIdr
+      : 0;
+    if (!kode || subtotalIdr < 0) {
+      return res.status(400).json({ error: 'INVALID_INPUT', pesan: 'Kode promo dan subtotal wajib diisi.' });
+    }
+    try {
+      const ec = ecommerceEfektif(source.snapshot);
+      const summary = hitungRingkasanCheckout(subtotalIdr, biayaPengirimanIdr, ec, kode);
+      return res.set('Cache-Control', 'no-store').json({ ok: true, summary });
+    } catch (error) {
+      if (error instanceof CartValidationError) {
+        return res.status(error.status).json({ error: error.code, pesan: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.post('/api/store/orders/track', requireCustomerOrigin(process.env.APP_URL?.trim()), express.json({ limit: '8kb' }), (req, res) => {
+    if (!checkStoreRateLimit(req, 'track', 30, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'RATE_LIMIT', pesan: 'Terlalu banyak percobaan pelacakan. Coba lagi nanti.' });
+    }
+    const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+    const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+    const order = lacakPesananPublik(orders, req.body?.nomorPesanan, req.body?.kontak);
+    if (!order) {
+      return res.status(404).json({ error: 'ORDER_NOT_FOUND', pesan: 'Pesanan tidak ditemukan. Pastikan nomor pesanan dan email/telepon sesuai.' });
+    }
+    return res.set('Cache-Control', 'no-store').json({ ok: true, order });
+  });
+
+  app.post('/api/store/orders/confirm-payment', requireCustomerOrigin(process.env.APP_URL?.trim()), express.json({ limit: '16kb' }), asyncHandler(async (req, res) => {
+    if (!checkStoreRateLimit(req, 'confirm-pay', 20, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'RATE_LIMIT', pesan: 'Terlalu banyak percobaan konfirmasi pembayaran. Coba lagi nanti.' });
+    }
+    const result = await withStoreOrdersLock(async () => {
+      const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+      const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+      const matched = lacakPesananPublik(orders, req.body?.nomorPesanan, req.body?.kontak);
+      if (!matched) {
+        throw new CartValidationError('ORDER_NOT_FOUND', 'Pesanan tidak ditemukan atau kontak tidak cocok.', 404);
+      }
+      const idx = orders.findIndex((o) => o && o.id === matched.id);
+      if (idx < 0) {
+        throw new CartValidationError('ORDER_NOT_FOUND', 'Pesanan tidak ditemukan.', 404);
+      }
+      const updated = konfirmasiPembayaranPembeli(
+        orders[idx],
+        req.body?.referensiPembayaran,
+        `Pembeli (${orders[idx].pembeli.nama})`
+      );
+      const nextOrders = orders.map((o, i) => (i === idx ? updated : o));
+      const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, 'website-public');
+      try {
+        broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+      } catch {
+        /* siaran realtime opsional */
+      }
+      const { catatanAdmin: _hidden, ...publicOrder } = updated;
+      return publicOrder;
+    }).catch((error) => {
+      if (error instanceof CartValidationError) {
+        res.status(error.status).json({ error: error.code, pesan: error.message });
+        return null;
+      }
+      throw error;
+    });
+    if (!result) return;
+    return res.set('Cache-Control', 'no-store').json({ ok: true, order: result });
+  }));
+
+  app.post('/api/store/checkout', requireCustomerOrigin(process.env.APP_URL?.trim()), express.json({ limit: '64kb' }), asyncHandler(async (req, res) => {
+    if (!checkStoreRateLimit(req, 'checkout', 25, 15 * 60 * 1000)) {
       return res.status(429).json({ error: 'RATE_LIMIT', pesan: 'Terlalu banyak permintaan checkout. Coba lagi nanti.' });
     }
-    hit.count += 1;
 
     const source = readCommerceSource();
     if (!source || source.snapshot.isPublished !== true) {
@@ -474,23 +578,29 @@ async function startServer() {
       };
     }
 
-    const existingRaw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
-    if (existingRaw !== undefined && !Array.isArray(existingRaw)) {
-      return res.status(503).json({ error: 'ORDER_STORE_INVALID', pesan: 'Penyimpanan pesanan toko tidak valid.' });
-    }
-    const orders = (existingRaw ?? []) as Array<Record<string, unknown>>;
-    const existing = orders.find((o) => o && o.id === pesanan.id);
-    if (existing) {
-      return res.set('Cache-Control', 'no-store').json({ ok: true, order: existing });
-    }
+    const outcome = await withStoreOrdersLock(async () => {
+      const existingRaw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+      if (existingRaw !== undefined && !Array.isArray(existingRaw)) {
+        return { errorStatus: 503, errorCode: 'ORDER_STORE_INVALID', errorMsg: 'Penyimpanan pesanan toko tidak valid.' };
+      }
+      const orders = (existingRaw ?? []) as Array<Record<string, unknown>>;
+      const existing = orders.find((o) => o && o.id === pesanan.id);
+      if (existing) {
+        return { created: false, order: existing };
+      }
+      const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, [pesanan, ...orders], 'website-public');
+      try {
+        broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+      } catch {
+        /* siaran realtime opsional */
+      }
+      return { created: true, order: pesanan };
+    });
 
-    const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, [pesanan, ...orders], 'website-public');
-    try {
-      broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
-    } catch {
-      /* siaran realtime opsional */
+    if ('errorStatus' in outcome && typeof outcome.errorStatus === 'number') {
+      return res.status(outcome.errorStatus).json({ error: outcome.errorCode, pesan: outcome.errorMsg });
     }
-    return res.status(201).set('Cache-Control', 'no-store').json({ ok: true, order: pesanan });
+    return res.status(outcome.created ? 201 : 200).set('Cache-Control', 'no-store').json({ ok: true, order: outcome.order });
   }));
 
   app.get('/api/store/orders', requireAuth, (req, res) => {
@@ -517,30 +627,35 @@ async function startServer() {
     if (!allowed) {
       return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akses ubah status pesanan toko ditolak.' });
     }
-    const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
-    const validStatuses = ['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan'];
-    if (!validStatuses.includes(nextStatus)) {
-      return res.status(400).json({ error: 'INVALID_STATUS', pesan: 'Status pesanan tidak valid.' });
-    }
-    const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
-    const orders = Array.isArray(raw) ? raw : [];
-    const idx = orders.findIndex((o) => o && typeof o === 'object' && (o as Record<string, unknown>).id === req.params.orderId);
-    if (idx < 0) {
-      return res.status(404).json({ error: 'NOT_FOUND', pesan: 'Pesanan tidak ditemukan.' });
-    }
-    const updatedOrder = {
-      ...(orders[idx] as Record<string, unknown>),
-      status: nextStatus,
-      updatedAt: new Date().toISOString()
-    };
-    const nextOrders = orders.map((o, i) => (i === idx ? updatedOrder : o));
-    const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, req.auth!.user.username);
-    try {
-      broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
-    } catch {
-      /* siaran realtime opsional */
-    }
-    return res.set('Cache-Control', 'no-store').json({ ok: true, order: updatedOrder });
+    const result = await withStoreOrdersLock(async () => {
+      const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+      const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+      const idx = orders.findIndex((o) => o && typeof o === 'object' && o.id === req.params.orderId);
+      if (idx < 0) {
+        throw new CartValidationError('NOT_FOUND', 'Pesanan tidak ditemukan.', 404);
+      }
+      const updatedOrder = perbaruiPesananEcommerce(
+        orders[idx],
+        { status: req.body?.status },
+        req.auth!.user.fullName || req.auth!.user.username
+      );
+      const nextOrders = orders.map((o, i) => (i === idx ? updatedOrder : o));
+      const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, req.auth!.user.username);
+      try {
+        broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+      } catch {
+        /* siaran realtime opsional */
+      }
+      return updatedOrder;
+    }).catch((error) => {
+      if (error instanceof CartValidationError) {
+        res.status(error.status).json({ error: error.code, pesan: error.message });
+        return null;
+      }
+      throw error;
+    });
+    if (!result) return;
+    return res.set('Cache-Control', 'no-store').json({ ok: true, order: result });
   }));
 
   app.patch('/api/store/orders/:orderId', requireAuth, express.json({ limit: '32kb' }), asyncHandler(async (req, res) => {
@@ -553,29 +668,31 @@ async function startServer() {
     if (!allowed) {
       return res.status(403).json({ error: 'FORBIDDEN', pesan: 'Akses ubah detail transaksi toko ditolak.' });
     }
-    const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
-    const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
-    const idx = orders.findIndex((o) => o && typeof o === 'object' && o.id === req.params.orderId);
-    if (idx < 0) {
-      return res.status(404).json({ error: 'NOT_FOUND', pesan: 'Transaksi tidak ditemukan.' });
-    }
-    let updatedOrder: PesananEcommerceWebsite;
-    try {
-      updatedOrder = perbaruiPesananEcommerce(orders[idx], req.body, req.auth!.user.fullName || req.auth!.user.username);
-    } catch (error) {
+    const result = await withStoreOrdersLock(async () => {
+      const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+      const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+      const idx = orders.findIndex((o) => o && typeof o === 'object' && o.id === req.params.orderId);
+      if (idx < 0) {
+        throw new CartValidationError('NOT_FOUND', 'Transaksi tidak ditemukan.', 404);
+      }
+      const updatedOrder = perbaruiPesananEcommerce(orders[idx], req.body, req.auth!.user.fullName || req.auth!.user.username);
+      const nextOrders = orders.map((o, i) => (i === idx ? updatedOrder : o));
+      const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, req.auth!.user.username);
+      try {
+        broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
+      } catch {
+        /* siaran realtime opsional */
+      }
+      return updatedOrder;
+    }).catch((error) => {
       if (error instanceof CartValidationError) {
-        return res.status(error.status).json({ error: error.code, pesan: error.message });
+        res.status(error.status).json({ error: error.code, pesan: error.message });
+        return null;
       }
       throw error;
-    }
-    const nextOrders = orders.map((o, i) => (i === idx ? updatedOrder : o));
-    const synced = await dataSyncStore.setKey(KUNCI_PESANAN_WEBSITE, nextOrders, req.auth!.user.username);
-    try {
-      broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision);
-    } catch {
-      /* siaran realtime opsional */
-    }
-    return res.set('Cache-Control', 'no-store').json({ ok: true, order: updatedOrder });
+    });
+    if (!result) return;
+    return res.set('Cache-Control', 'no-store').json({ ok: true, order: result });
   }));
 
   app.get('/api/store/reviews', requireAuth, (req, res) => {
@@ -1038,21 +1155,15 @@ async function startServer() {
     origin: customerStore ? process.env.APP_URL?.trim() : undefined,
     catalog: bacaSnapshot,
     storeOrders: {
-      listForCustomer: (customerId, email) => {
+      listForCustomer: (customerId) => {
         const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
         const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
-        const cleanEmail = email.trim().toLowerCase();
-        return orders.filter(
-          (o) => o && (o.customerId === customerId || o.pembeli?.email?.trim().toLowerCase() === cleanEmail)
-        );
+        return orders.filter((o) => o && o.customerId === customerId);
       },
-      confirmReceived: async (customerId, email, orderId, actor) => {
+      confirmReceived: (customerId, orderId, actor) => withStoreOrdersLock(async () => {
         const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
         const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
-        const cleanEmail = email.trim().toLowerCase();
-        const idx = orders.findIndex(
-          (o) => o && o.id === orderId && (o.customerId === customerId || o.pembeli?.email?.trim().toLowerCase() === cleanEmail)
-        );
+        const idx = orders.findIndex((o) => o && o.id === orderId && o.customerId === customerId);
         if (idx < 0) throw new CustomerError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
         if (orders[idx].status !== 'Dikirim') {
           throw new CustomerError(409, 'INVALID_STATE', 'Hanya pesanan berstatus Dikirim yang dapat dikonfirmasi diterima.');
@@ -1068,14 +1179,11 @@ async function startServer() {
         );
         try { broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision); } catch { /* opsional */ }
         return updated;
-      },
-      cancelOrder: async (customerId, email, orderId, alasan, actor) => {
+      }),
+      cancelOrder: (customerId, orderId, alasan, actor) => withStoreOrdersLock(async () => {
         const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
         const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
-        const cleanEmail = email.trim().toLowerCase();
-        const idx = orders.findIndex(
-          (o) => o && o.id === orderId && (o.customerId === customerId || o.pembeli?.email?.trim().toLowerCase() === cleanEmail)
-        );
+        const idx = orders.findIndex((o) => o && o.id === orderId && o.customerId === customerId);
         if (idx < 0) throw new CustomerError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
         if (!['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran'].includes(orders[idx].status)) {
           throw new CustomerError(409, 'INVALID_STATE', 'Pesanan yang sudah diproses atau dikirim tidak dapat dibatalkan langsung.');
@@ -1091,7 +1199,29 @@ async function startServer() {
         );
         try { broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision); } catch { /* opsional */ }
         return updated;
-      }
+      }),
+      confirmPayment: (customerId, orderId, referensiPembayaran, actor) => withStoreOrdersLock(async () => {
+        const raw = dataSyncStore.getEntry(KUNCI_PESANAN_WEBSITE)?.value;
+        const orders = (Array.isArray(raw) ? raw : []) as PesananEcommerceWebsite[];
+        const idx = orders.findIndex((o) => o && o.id === orderId && o.customerId === customerId);
+        if (idx < 0) throw new CustomerError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+        let updated: PesananEcommerceWebsite;
+        try {
+          updated = konfirmasiPembayaranPembeli(orders[idx], referensiPembayaran, actor);
+        } catch (error) {
+          if (error instanceof CartValidationError) {
+            throw new CustomerError(error.status, error.code, error.message);
+          }
+          throw error;
+        }
+        const synced = await dataSyncStore.setKey(
+          KUNCI_PESANAN_WEBSITE,
+          orders.map((o, i) => (i === idx ? updated : o)),
+          'customer-portal'
+        );
+        try { broadcastSyncUpdate(KUNCI_PESANAN_WEBSITE, synced.entry, synced.revision); } catch { /* opsional */ }
+        return updated;
+      })
     }
   }));
 

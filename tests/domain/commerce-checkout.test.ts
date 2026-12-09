@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buatPesananEcommerce, perbaruiPesananEcommerce } from '../../server/commerceOrders';
+import {
+  buatPesananEcommerce,
+  konfirmasiPembayaranPembeli,
+  lacakPesananPublik,
+  perbaruiPesananEcommerce,
+  validasiKuponEcommerce
+} from '../../server/commerceOrders';
 import { SnapshotCatalogProjection } from '../../server/commerceCatalog';
 import { bangunKontenDefault } from '../../src/utils/website';
+import { bangunHtmlInvoicePesanan } from '../../src/utils/commerceInvoice';
 
 function baseSnapshot() {
   const cfg = bangunKontenDefault({
@@ -142,6 +149,98 @@ describe('Direct sales e-commerce checkout & SnapshotCatalogProjection', () => {
     expect(updated.pengiriman.nomorResi).toBe('JTR-99887766');
     expect(updated.biayaPengirimanIdr).toBe(150000);
     expect(updated.totalIdr).toBe(15150000);
+    expect(updated.invoice?.status).toBe('Lunas');
     expect(updated.riwayat?.[0]).toMatchObject({ status: 'Dikirim', aktor: 'Admin CMS' });
+  });
+
+  it('menerapkan kupon promo (CartRule), PPN (Tax), dan menerbitkan Invoice otomatis ala Bagisto', () => {
+    const cfg = baseSnapshot();
+    cfg.ecommerce!.pajakPersen = 11;
+    cfg.ecommerce!.kuponPromo = [
+      {
+        id: 'k1',
+        kode: 'MEDIS10',
+        nama: 'Diskon Alkes 10%',
+        tipe: 'persen',
+        nilai: 10,
+        minBelanjaIdr: 5000000,
+        maksDiskonIdr: 2000000,
+        isActive: true
+      },
+      {
+        id: 'k2',
+        kode: 'EXPIRED',
+        nama: 'Kupon Lama',
+        tipe: 'nominal',
+        nilai: 100000,
+        berlakuSampai: '2020-01-01T00:00:00Z',
+        isActive: true
+      }
+    ];
+
+    // Kupon valid (10% dari 30jt = 3jt, dibatasi maksDiskonIdr = 2jt)
+    const order = buatPesananEcommerce({
+      requestId: '66666666-6666-4666-8666-666666666666',
+      items: [{ productId: 'prod-1', variantId: '', quantity: 2 }],
+      metodePembayaran: 'transfer_bank',
+      rekeningId: 'bank-bca-1',
+      kodeKupon: 'medis10',
+      pengiriman: { tipe: 'preset', opsiId: 'ship-reguler' },
+      pembeli: basePembeli
+    }, cfg, cfg.produk.item);
+
+    expect(order.subtotalIdr).toBe(30000000);
+    expect(order.kodeKupon).toBe('MEDIS10');
+    expect(order.diskonIdr).toBe(2000000);
+    expect(order.pajakPersen).toBe(11);
+    expect(order.pajakIdr).toBe(3080000); // 11% dari (30jt - 2jt)
+    expect(order.biayaPengirimanIdr).toBe(25000);
+    expect(order.totalIdr).toBe(28000000 + 3080000 + 25000);
+    expect(order.invoice?.nomor).toMatch(/^INV-\d{6}-[A-F0-9]{6}$/);
+    expect(order.invoice?.status).toBe('Belum Lunas');
+
+    // Kupon kedaluwarsa ditolak
+    expect(() => validasiKuponEcommerce('EXPIRED', 30000000, cfg.ecommerce!)).toThrow('berakhir');
+
+    // Render HTML invoice aman (escape karakter khusus)
+    const html = bangunHtmlInvoicePesanan({
+      ...order,
+      pembeli: { ...order.pembeli, nama: '<script>alert(1)</script>Budi' }
+    });
+    expect(html).toContain(order.invoice!.nomor);
+    expect(html).toContain('MEDIS10');
+    expect(html).not.toContain('<script>');
+  });
+
+  it('mendukung pelacakan pesanan publik (tanpa catatan admin) dan konfirmasi pembayaran pasca-checkout', () => {
+    const cfg = baseSnapshot();
+    const order = buatPesananEcommerce({
+      requestId: '77777777-7777-4777-8777-777777777777',
+      items: [{ productId: 'prod-1', variantId: '', quantity: 1 }],
+      metodePembayaran: 'transfer_bank',
+      rekeningId: 'bank-bca-1',
+      pengiriman: { tipe: 'preset', opsiId: 'ship-reguler' },
+      pembeli: basePembeli
+    }, cfg, cfg.produk.item);
+
+    const withAdminNote = { ...order, catatanAdmin: 'Catatan internal rahasia' };
+
+    // Gagal jika kontak salah
+    expect(lacakPesananPublik([withAdminNote], order.nomorPesanan, 'salah@klinik.test')).toBeNull();
+
+    // Berhasil dengan email maupun nomor telepon (+62 / 08) dan menyembunyikan catatanAdmin
+    const trackedByEmail = lacakPesananPublik([withAdminNote], order.nomorPesanan.toLowerCase(), 'BUDI@klinik.test');
+    expect(trackedByEmail?.nomorPesanan).toBe(order.nomorPesanan);
+    expect('catatanAdmin' in (trackedByEmail ?? {})).toBe(false);
+
+    const trackedByPhone = lacakPesananPublik([withAdminNote], order.nomorPesanan, '+62 812-3456-7890');
+    expect(trackedByPhone?.nomorPesanan).toBe(order.nomorPesanan);
+
+    // Konfirmasi pembayaran pasca-checkout oleh pembeli
+    const confirmed = konfirmasiPembayaranPembeli(order, 'TRF-BCA-20261209-99', 'Budi Santoso');
+    expect(confirmed.status).toBe('Menunggu Verifikasi Pembayaran');
+    expect(confirmed.statusPembayaran).toBe('Menunggu Verifikasi');
+    expect(confirmed.referensiPembayaran).toBe('TRF-BCA-20261209-99');
+    expect(confirmed.pembayaranDikonfirmasiPada).toBeTruthy();
   });
 });

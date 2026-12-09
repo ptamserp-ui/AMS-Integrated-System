@@ -139,9 +139,10 @@ function rateLimit(max: number, windowMs: number, keyOf: (req: Request) => strin
 }
 
 export interface CustomerStoreOrdersBridge {
-  listForCustomer: (customerId: string, email: string) => PesananEcommerceWebsite[];
-  confirmReceived: (customerId: string, email: string, orderId: string, actor: string) => Promise<PesananEcommerceWebsite>;
-  cancelOrder: (customerId: string, email: string, orderId: string, alasan: string, actor: string) => Promise<PesananEcommerceWebsite>;
+  listForCustomer: (customerId: string) => PesananEcommerceWebsite[];
+  confirmReceived: (customerId: string, orderId: string, actor: string) => Promise<PesananEcommerceWebsite>;
+  cancelOrder: (customerId: string, orderId: string, alasan: string, actor: string) => Promise<PesananEcommerceWebsite>;
+  confirmPayment: (customerId: string, orderId: string, referensiPembayaran: string, actor: string) => Promise<PesananEcommerceWebsite>;
 }
 
 export function createCustomerRouter(options: {
@@ -401,7 +402,7 @@ export function createCustomerRouter(options: {
 
   router.get('/store-orders', (req, res) => {
     const items = options.storeOrders
-      ? options.storeOrders.listForCustomer(req.customerAuth!.account.id, req.customerAuth!.account.email)
+      ? options.storeOrders.listForCustomer(req.customerAuth!.account.id)
       : [];
     res.json({ items });
   });
@@ -410,7 +411,6 @@ export function createCustomerRouter(options: {
     fields(req.body, []);
     const order = await options.storeOrders.confirmReceived(
       req.customerAuth!.account.id,
-      req.customerAuth!.account.email,
       req.params.id,
       req.customerAuth!.account.nama
     );
@@ -422,9 +422,23 @@ export function createCustomerRouter(options: {
     const alasan = typeof body.alasan === 'string' && body.alasan.trim() ? body.alasan.trim().slice(0, 240) : 'Dibatalkan oleh pelanggan';
     const order = await options.storeOrders.cancelOrder(
       req.customerAuth!.account.id,
-      req.customerAuth!.account.email,
       req.params.id,
       alasan,
+      req.customerAuth!.account.nama
+    );
+    res.json({ order });
+  }));
+  router.post('/store-orders/:id/konfirmasi-bayar', handle(async (req, res) => {
+    if (!options.storeOrders) throw new CustomerError(503, 'STORE_UNAVAILABLE', 'Layanan pesanan toko belum tersedia.');
+    const body = fields(req.body, ['referensiPembayaran']);
+    const ref = typeof body.referensiPembayaran === 'string' ? body.referensiPembayaran.trim() : '';
+    if (ref.length < 3 || ref.length > 160) {
+      throw new CustomerError(400, 'INVALID_REFERENCE', 'Nomor referensi pembayaran harus 3–160 karakter.');
+    }
+    const order = await options.storeOrders.confirmPayment(
+      req.customerAuth!.account.id,
+      req.params.id,
+      ref,
       req.customerAuth!.account.nama
     );
     res.json({ order });
@@ -454,17 +468,21 @@ export function createCustomerRouter(options: {
   });
   router.post('/reviews', handle((req, res) => {
     const body = fields(req.body, ['orderId', 'produkId', 'produkNama', 'rating', 'komentar']);
+    const produkId = String(body.produkId ?? '');
     if (options.storeOrders) {
       const owned = options.storeOrders
-        .listForCustomer(req.customerAuth!.account.id, req.customerAuth!.account.email)
+        .listForCustomer(req.customerAuth!.account.id)
         .find((o) => o.id === body.orderId && o.status === 'Selesai');
       if (!owned) {
-        throw new CustomerError(403, 'ORDER_NOT_COMPLETED', 'Ulasan hanya dapat diberikan untuk pesanan yang sudah selesai.');
+        throw new CustomerError(403, 'ORDER_NOT_COMPLETED', 'Ulasan hanya dapat diberikan untuk pesanan Anda yang sudah selesai.');
+      }
+      if (!owned.items.some((item) => item.productId === produkId)) {
+        throw new CustomerError(403, 'PRODUCT_NOT_IN_ORDER', 'Produk yang diulas tidak terdapat pada pesanan tersebut.');
       }
     }
     const review = store!.saveReview(req.customerAuth!.account.id, req.customerAuth!.account.nama, {
       orderId: String(body.orderId ?? ''),
-      produkId: String(body.produkId ?? ''),
+      produkId,
       produkNama: String(body.produkNama ?? ''),
       rating: Number(body.rating),
       komentar: String(body.komentar ?? '')

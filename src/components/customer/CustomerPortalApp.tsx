@@ -5,11 +5,12 @@ import {
 } from 'firebase/auth';
 import {
   ArrowLeft, Bell, Building2, CheckCircle2, CircleUserRound, ClipboardList, CreditCard, Heart, KeyRound, LogOut, Mail,
-  Minus, PackageSearch, Pencil, Plus, QrCode, Search, ShieldCheck, ShoppingBag, Star, Trash2, Truck, X
+  Minus, PackageSearch, Pencil, Plus, Printer, QrCode, Search, ShieldCheck, ShoppingBag, Star, Trash2, Truck, X
 } from 'lucide-react';
 import { customerApi, CustomerApiError } from '../../services/customerPortal';
 import { customerFirebaseMessage, getCustomerFirebase } from '../../services/customerFirebase';
 import { formatRupiah } from '../../utils/payroll';
+import { cetakInvoicePesanan } from '../../utils/commerceInvoice';
 import type { PesananEcommerceWebsite } from '../../types';
 import {
   CUSTOMER_ORDER_NOTE_MAX,
@@ -81,6 +82,7 @@ export default function CustomerPortalApp() {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [storeOrders, setStoreOrders] = useState<PesananEcommerceWebsite[]>([]);
   const [selectedStoreOrder, setSelectedStoreOrder] = useState<PesananEcommerceWebsite | null>(null);
+  const [paymentRefInput, setPaymentRefInput] = useState('');
   const [storeOrderTab, setStoreOrderTab] = useState<'semua' | PesananEcommerceWebsite['status']>('semua');
   const [wishlist, setWishlist] = useState<CustomerWishlistItem[]>([]);
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
@@ -689,12 +691,66 @@ export default function CustomerPortalApp() {
                         <p className="text-xs text-slate-600">{selectedStoreOrder.pembeli.alamat}, {selectedStoreOrder.pembeli.kota}, {selectedStoreOrder.pembeli.provinsi}</p>
                       </div>
                       <div className="rounded-xl border border-slate-200 p-4 text-sm space-y-1">
-                        <p className="font-semibold flex items-center gap-1.5"><CreditCard className="h-4 w-4 text-teal-700" /> Pembayaran &amp; Total</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-semibold flex items-center gap-1.5"><CreditCard className="h-4 w-4 text-teal-700" /> Pembayaran &amp; Invoice</p>
+                          <button
+                            type="button"
+                            onClick={() => cetakInvoicePesanan(selectedStoreOrder)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 cursor-pointer"
+                          >
+                            <Printer className="h-3.5 w-3.5" /> Cetak Invoice
+                          </button>
+                        </div>
+                        {selectedStoreOrder.invoice && (
+                          <p className="text-xs text-slate-600 font-mono">
+                            Invoice: <strong>{selectedStoreOrder.invoice.nomor}</strong> ({selectedStoreOrder.invoice.status})
+                          </p>
+                        )}
                         <p className="text-xs text-slate-600">Metode: <strong>{selectedStoreOrder.metodePembayaran === 'transfer_bank' ? 'Transfer Bank' : 'QRIS'}</strong> ({selectedStoreOrder.statusPembayaran ?? 'Belum Dibayar'})</p>
+                        {selectedStoreOrder.referensiPembayaran && (
+                          <p className="text-xs text-slate-600 font-mono">Referensi: <strong>{selectedStoreOrder.referensiPembayaran}</strong></p>
+                        )}
                         <p className="text-xs text-slate-600">Subtotal: {formatRupiah(selectedStoreOrder.subtotalIdr)} · Ongkir: {formatRupiah(selectedStoreOrder.biayaPengirimanIdr)}</p>
+                        {typeof selectedStoreOrder.diskonIdr === 'number' && selectedStoreOrder.diskonIdr > 0 && (
+                          <p className="text-xs text-emerald-700">Diskon ({selectedStoreOrder.kodeKupon}): -{formatRupiah(selectedStoreOrder.diskonIdr)}</p>
+                        )}
+                        {typeof selectedStoreOrder.pajakIdr === 'number' && selectedStoreOrder.pajakIdr > 0 && (
+                          <p className="text-xs text-slate-600">PPN ({selectedStoreOrder.pajakPersen ?? 0}%): {formatRupiah(selectedStoreOrder.pajakIdr)}</p>
+                        )}
                         <p className="text-base font-bold text-teal-800">Total: {formatRupiah(selectedStoreOrder.totalIdr)}</p>
                       </div>
                     </div>
+                    {['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran'].includes(selectedStoreOrder.status) && (
+                      <form
+                        className="rounded-xl border border-teal-200 bg-teal-50/50 p-4 space-y-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!paymentRefInput.trim()) return;
+                          void run(async () => {
+                            const res = await customerApi.confirmStoreOrderPayment(selectedStoreOrder.id, paymentRefInput.trim());
+                            setStoreOrders((prev) => prev.map((o) => o.id === res.order.id ? res.order : o));
+                            setSelectedStoreOrder(res.order);
+                            setPaymentRefInput('');
+                            setNotice('Konfirmasi pembayaran berhasil dikirim. Menunggu verifikasi admin.');
+                          });
+                        }}
+                      >
+                        <p className="text-sm font-semibold text-slate-900">Konfirmasi Pembayaran (Transfer Bank / QRIS)</p>
+                        <p className="text-xs text-slate-600">Masukkan nomor referensi transfer atau ID transaksi QRIS Anda agar pesanan segera diproses.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            required
+                            minLength={3}
+                            maxLength={160}
+                            value={paymentRefInput}
+                            onChange={(e) => setPaymentRefInput(e.target.value)}
+                            placeholder={selectedStoreOrder.referensiPembayaran || 'Contoh: TRF-20261209-001'}
+                            className={`${inputClass} flex-1 min-w-[220px]`}
+                          />
+                          <button type="submit" disabled={busy} className={primaryClass}>Kirim Konfirmasi Bayar</button>
+                        </div>
+                      </form>
+                    )}
                     {selectedStoreOrder.riwayat && selectedStoreOrder.riwayat.length > 0 && (
                       <div>
                         <h3 className="font-semibold text-sm">Timeline Pelacakan Transaksi</h3>

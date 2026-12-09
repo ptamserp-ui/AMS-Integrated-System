@@ -8,10 +8,13 @@ import {
   Copy,
   CreditCard,
   Minus,
+  PackageSearch,
   Plus,
+  Printer,
   QrCode,
   ShoppingBag,
   ShoppingCart,
+  Tag,
   Trash2,
   Truck,
   X
@@ -25,19 +28,24 @@ import type {
 import { formatRupiah } from '../../../../utils/payroll';
 import { ecommerceEfektif, hargaProdukEcommerce, selesaikanGambar } from '../../../../utils/websitePrimitives';
 import { terapkanVarianProduk } from '../../../../utils/productCatalogPrimitives';
+import { cetakInvoicePesanan } from '../../../../utils/commerceInvoice';
 import {
   bacaKeranjangToko,
   CommerceCartChangedError,
   CommerceCartDataError,
   COMMERCE_CART_STORAGE_KEY,
   kirimCheckoutToko,
+  konfirmasiPembayaranToko,
+  lacakPesananToko,
   simpanKeranjangToko,
   validasiKeranjangToko,
+  validasiKuponToko,
   type CommerceCartItem,
-  type CommerceQuote
+  type CommerceQuote,
+  type RingkasanKuponToko
 } from '../../../../services/commerceCart';
 import { customerApi } from '../../../../services/customerPortal';
-import type { CustomerAccount } from '../../../../types/customerPortal';
+import type { CustomerAccount, CustomerAddress } from '../../../../types/customerPortal';
 import { translateWebsiteUi, useWebsiteLanguage } from './WebsiteLanguage';
 
 export function useCommerceCart(enabled: boolean) {
@@ -275,6 +283,11 @@ export function CommerceCartDrawer({
   const [pesananBerhasil, setPesananBerhasil] = useState<PesananEcommerceWebsite | null>(null);
   const [copiedBankId, setCopiedBankId] = useState<string | null>(null);
   const [customerAccount, setCustomerAccount] = useState<CustomerAccount | null>(null);
+  const [customerAddresses, setCustomerAddresses] = useState<CustomerAddress[]>([]);
+  const [kodeKuponInput, setKodeKuponInput] = useState('');
+  const [kuponAktif, setKuponAktif] = useState<RingkasanKuponToko | null>(null);
+  const [kuponError, setKuponError] = useState('');
+  const [kuponBusy, setKuponBusy] = useState(false);
   const requestIdRef = useRef<string>(buatUuidV4());
 
   useEffect(() => {
@@ -282,6 +295,7 @@ export function CommerceCartDrawer({
       setStep(initialStep);
       setCheckoutError('');
       setPesananBerhasil(null);
+      setKuponError('');
       if (!pratinjau) {
         void customerApi.me().then(async ({ account }) => {
           setCustomerAccount(account);
@@ -294,6 +308,7 @@ export function CommerceCartDrawer({
           }));
           try {
             const { items: addrs } = await customerApi.addresses();
+            setCustomerAddresses(addrs);
             const utama = addrs.find((a) => a.isUtama) ?? addrs[0];
             if (utama) {
               setPembeli((prev) => ({
@@ -307,10 +322,11 @@ export function CommerceCartDrawer({
               }));
             }
           } catch {
-            // Alamat opsional
+            setCustomerAddresses([]);
           }
         }).catch(() => {
           setCustomerAccount(null);
+          setCustomerAddresses([]);
         });
       }
     }
@@ -359,8 +375,27 @@ export function CommerceCartDrawer({
   );
 
   const biayaPengiriman = tipePengiriman === 'preset' ? (opsiPresetDipilih?.biayaIdr ?? 0) : 0;
-  const totalBayar = subtotalProduk + biayaPengiriman;
+  const diskonKupon = kuponAktif && kuponAktif.subtotalIdr === subtotalProduk ? kuponAktif.diskonIdr : 0;
+  const pajakPersen = typeof ec.pajakPersen === 'number' && ec.pajakPersen > 0 ? ec.pajakPersen : 0;
+  const pajakIdr = pajakPersen > 0 ? Math.round((Math.max(0, subtotalProduk - diskonKupon) * pajakPersen) / 100) : 0;
+  const totalBayar = Math.max(0, subtotalProduk - diskonKupon) + pajakIdr + biayaPengiriman;
   const qrisImageSrc = selesaikanGambar(ec.qrisImageUrl);
+
+  const terapkanKupon = async () => {
+    const kode = kodeKuponInput.trim();
+    if (!kode || kuponBusy || pratinjau) return;
+    setKuponBusy(true);
+    setKuponError('');
+    try {
+      const summary = await validasiKuponToko(kode, subtotalProduk, biayaPengiriman);
+      setKuponAktif(summary);
+    } catch (err) {
+      setKuponAktif(null);
+      setKuponError(err instanceof Error ? err.message : 'Kode promo tidak valid.');
+    } finally {
+      setKuponBusy(false);
+    }
+  };
 
   if (!open) return null;
 
@@ -404,6 +439,7 @@ export function CommerceCartDrawer({
         metodePembayaran,
         ...(metodePembayaran === 'transfer_bank' && rekeningId ? { rekeningId } : {}),
         ...(referensiPembayaran.trim() ? { referensiPembayaran: referensiPembayaran.trim() } : {}),
+        ...(kuponAktif?.kodeKupon ? { kodeKupon: kuponAktif.kodeKupon } : {}),
         pengiriman:
           tipePengiriman === 'preset' && opsiPresetDipilih
             ? {
@@ -430,6 +466,8 @@ export function CommerceCartDrawer({
         }
       });
       setPesananBerhasil(order);
+      setKuponAktif(null);
+      setKodeKuponInput('');
       requestIdRef.current = buatUuidV4();
       cart.kosongkan();
       setStep('success');
@@ -647,6 +685,33 @@ export function CommerceCartDrawer({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                   1. {t('Data Pembeli & Alamat Pengiriman')}
                 </h3>
+                {customerAddresses.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-2xs font-semibold text-slate-600">{t('Pilih Alamat Tersimpan')}:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {customerAddresses.map((addr) => (
+                        <button
+                          key={addr.id}
+                          type="button"
+                          onClick={() =>
+                            setPembeli((prev) => ({
+                              ...prev,
+                              nama: addr.penerima,
+                              telepon: addr.telepon,
+                              alamat: addr.alamat,
+                              kota: addr.kota,
+                              provinsi: addr.provinsi,
+                              kodePos: addr.kodePos
+                            }))
+                          }
+                          className="rounded-lg border border-slate-300 bg-slate-50 hover:border-[var(--brand)] hover:bg-white px-2.5 py-1 text-2xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          {addr.label}{addr.isUtama ? ' ★' : ''} · {addr.kota}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-2xs font-semibold text-slate-600 mb-1">
@@ -987,6 +1052,51 @@ export function CommerceCartDrawer({
                 )}
               </div>
 
+              {/* 4. Kode Promo / Kupon (Bagisto CartRule) */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-[var(--brand)]" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    4. {t('Kode Promo / Kupon (Opsional)')}
+                  </h3>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    maxLength={40}
+                    value={kodeKuponInput}
+                    onChange={(e) => setKodeKuponInput(e.target.value.toUpperCase())}
+                    placeholder={t('Masukkan kode promo')}
+                    className={`${inputCls} font-mono uppercase`}
+                  />
+                  <button
+                    type="button"
+                    disabled={!kodeKuponInput.trim() || kuponBusy || pratinjau}
+                    onClick={() => void terapkanKupon()}
+                    className="rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    {kuponBusy ? '…' : t('Terapkan')}
+                  </button>
+                </div>
+                {kuponError && <p className="text-2xs text-rose-700 font-medium">{kuponError}</p>}
+                {kuponAktif?.kodeKupon && diskonKupon > 0 && (
+                  <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-2xs text-emerald-900">
+                    <span>
+                      {t('Kupon aktif')}: <strong className="font-mono">{kuponAktif.kodeKupon}</strong> (−{formatRupiah(diskonKupon)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKuponAktif(null);
+                        setKodeKuponInput('');
+                      }}
+                      className="font-bold text-rose-700 hover:underline cursor-pointer"
+                    >
+                      {t('Hapus')}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {ec.catatanCheckout && (
                 <p className="text-2xs text-slate-500 leading-relaxed">{ec.catatanCheckout}</p>
               )}
@@ -1002,6 +1112,11 @@ export function CommerceCartDrawer({
                   <p className="mt-1">
                     {t('Nomor Pesanan')}: <span className="font-mono font-bold">{pesananBerhasil.nomorPesanan}</span>
                   </p>
+                  {pesananBerhasil.invoice && (
+                    <p className="mt-0.5">
+                      Invoice: <span className="font-mono font-bold">{pesananBerhasil.invoice.nomor}</span> ({pesananBerhasil.invoice.status})
+                    </p>
+                  )}
                   <p className="mt-0.5 text-emerald-800">
                     Status: <strong>{pesananBerhasil.status}</strong>
                   </p>
@@ -1009,7 +1124,17 @@ export function CommerceCartDrawer({
               </div>
 
               <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5 text-xs">
-                <h3 className="font-bold text-slate-900">{t('Ringkasan Pembayaran & Pengiriman')}</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-900">{t('Ringkasan Pembayaran & Pengiriman')}</h3>
+                  <button
+                    type="button"
+                    onClick={() => cetakInvoicePesanan(pesananBerhasil, cfg.identitas.nama)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-2xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    {t('Cetak Invoice')}
+                  </button>
+                </div>
                 <div className="flex justify-between text-slate-600">
                   <span>{t('Metode Pembayaran')}</span>
                   <span className="font-semibold text-slate-900">
@@ -1030,6 +1155,18 @@ export function CommerceCartDrawer({
                     {pesananBerhasil.pengiriman.tipe === 'manual' ? ' (Manual)' : ''}
                   </span>
                 </div>
+                {typeof pesananBerhasil.diskonIdr === 'number' && pesananBerhasil.diskonIdr > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>{t('Diskon Promo')} ({pesananBerhasil.kodeKupon})</span>
+                    <span className="tabular-nums font-semibold">-{formatRupiah(pesananBerhasil.diskonIdr)}</span>
+                  </div>
+                )}
+                {typeof pesananBerhasil.pajakIdr === 'number' && pesananBerhasil.pajakIdr > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>PPN ({pesananBerhasil.pajakPersen ?? 0}%)</span>
+                    <span className="tabular-nums">{formatRupiah(pesananBerhasil.pajakIdr)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-slate-100 pt-2 font-bold text-slate-900 text-sm">
                   <span>{t('Total Pembayaran')}</span>
                   <span className="tabular-nums text-[var(--brand)]">{formatRupiah(pesananBerhasil.totalIdr)}</span>
@@ -1073,6 +1210,18 @@ export function CommerceCartDrawer({
                   <span>{t('Subtotal Produk')}</span>
                   <span className="tabular-nums">{formatRupiah(subtotalProduk)}</span>
                 </div>
+                {diskonKupon > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>{t('Diskon Promo')} ({kuponAktif?.kodeKupon})</span>
+                    <span className="tabular-nums font-semibold">-{formatRupiah(diskonKupon)}</span>
+                  </div>
+                )}
+                {pajakIdr > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>PPN ({pajakPersen}%)</span>
+                    <span className="tabular-nums">{formatRupiah(pajakIdr)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-600">
                   <span>{t('Ongkos Kirim')}</span>
                   <span className="tabular-nums">
@@ -1125,6 +1274,197 @@ export function CommerceCartDrawer({
   );
 }
 
+/** Modal Lacak Pesanan & Konfirmasi Pembayaran Publik (ala Bagisto Order Tracking). */
+export function OrderTrackingModal({
+  open,
+  onClose
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const bahasa = useWebsiteLanguage();
+  const t = (text: string) => translateWebsiteUi(text, bahasa);
+  const [nomorPesanan, setNomorPesanan] = useState('');
+  const [kontak, setKontak] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [order, setOrder] = useState<PesananEcommerceWebsite | null>(null);
+  const [refInput, setRefInput] = useState('');
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmMsg, setConfirmMsg] = useState('');
+
+  if (!open) return null;
+
+  const cariPesanan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    setConfirmMsg('');
+    try {
+      const found = await lacakPesananToko(nomorPesanan.trim(), kontak.trim());
+      setOrder(found);
+      setRefInput(found.referensiPembayaran ?? '');
+    } catch (err) {
+      setOrder(null);
+      setError(err instanceof Error ? err.message : 'Pesanan tidak ditemukan.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const kirimKonfirmasi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order || confirmBusy) return;
+    setConfirmBusy(true);
+    setError('');
+    setConfirmMsg('');
+    try {
+      const updated = await konfirmasiPembayaranToko(order.nomorPesanan, kontak.trim(), refInput.trim());
+      setOrder(updated);
+      setConfirmMsg(t('Konfirmasi pembayaran berhasil dikirim. Tim kami akan segera memverifikasi.'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim konfirmasi pembayaran.');
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Lacak Pesanan')}
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <PackageSearch className="h-5 w-5 text-[var(--brand)]" />
+            <h2 className="text-sm font-bold text-slate-900">{t('Lacak Pesanan & Konfirmasi Bayar')}</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label={t('Tutup')} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 cursor-pointer">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4 text-xs">
+          <form onSubmit={cariPesanan} className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-2xs font-semibold text-slate-600 mb-1">{t('Nomor Pesanan')} *</label>
+                <input
+                  required
+                  value={nomorPesanan}
+                  onChange={(e) => setNomorPesanan(e.target.value.toUpperCase())}
+                  placeholder="ORD-202612-XXXXXX"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono uppercase outline-none focus:border-[var(--brand)]"
+                />
+              </div>
+              <div>
+                <label className="block text-2xs font-semibold text-slate-600 mb-1">{t('Email atau No. Telepon')} *</label>
+                <input
+                  required
+                  value={kontak}
+                  onChange={(e) => setKontak(e.target.value)}
+                  placeholder="email@domain.com / 0812..."
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-[var(--brand)]"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-[var(--brand)] hover:bg-[color-mix(in_srgb,var(--brand)_85%,black)] py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+            >
+              {loading ? t('Mencari pesanan…') : t('Lacak Pesanan')}
+            </button>
+          </form>
+
+          {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-800">{error}</p>}
+          {confirmMsg && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-900">{confirmMsg}</p>}
+
+          {order && (
+            <div className="space-y-3 border-t border-slate-200 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-mono text-sm font-bold text-slate-900">{order.nomorPesanan}</p>
+                  {order.invoice && (
+                    <p className="text-2xs text-slate-500 font-mono">
+                      {order.invoice.nomor} · {order.invoice.status}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-2xs font-bold text-blue-800">
+                    {order.status}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => cetakInvoicePesanan(order)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-2xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Invoice
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+                {order.items.map((it) => (
+                  <div key={`${it.productId}-${it.variantId}`} className="flex justify-between gap-2">
+                    <span className="text-slate-700">{it.nama} × {it.quantity} {it.satuan}</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">{formatRupiah(it.lineTotalIdr)}</span>
+                  </div>
+                ))}
+                <div className="border-t border-slate-200 pt-1.5 flex justify-between font-bold text-slate-900">
+                  <span>{t('Total Pembayaran')}</span>
+                  <span className="tabular-nums text-[var(--brand)]">{formatRupiah(order.totalIdr)}</span>
+                </div>
+                <p className="text-2xs text-slate-600 pt-1">
+                  {t('Pengiriman')}: <strong>{order.pengiriman.namaOpsi}</strong>
+                  {order.pengiriman.nomorResi ? ` · Resi: ${order.pengiriman.nomorResi}` : ''}
+                </p>
+              </div>
+
+              {['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran'].includes(order.status) && (
+                <form onSubmit={kirimKonfirmasi} className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-2">
+                  <p className="font-bold text-slate-900">{t('Konfirmasi Pembayaran')}</p>
+                  <p className="text-2xs text-slate-600">
+                    {t('Masukkan nomor referensi transfer bank / ID transaksi QRIS agar tim kami dapat memverifikasi pesanan Anda.')}
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      required
+                      minLength={3}
+                      maxLength={160}
+                      value={refInput}
+                      onChange={(e) => setRefInput(e.target.value)}
+                      placeholder="Contoh: TRF-20261209-001"
+                      className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-[var(--brand)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={confirmBusy}
+                      className="rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      {confirmBusy ? '…' : t('Kirim')}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Panel ringkas kompatibel bila dirender inline. */
 export function CommerceCartPanel({
   products: _products,
@@ -1137,29 +1477,43 @@ export function CommerceCartPanel({
 }) {
   const bahasa = useWebsiteLanguage();
   const t = (text: string) => translateWebsiteUi(text, bahasa);
-  if (cart.items.length === 0 && cart.readable && !cart.error) return null;
+  const [trackingOpen, setTrackingOpen] = useState(false);
+
   return (
-    <div className="mb-4 rounded-2xl border border-blue-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2.5 text-xs">
-        <ShoppingCart className="h-4 w-4 text-[var(--brand)]" />
-        <span className="font-bold text-slate-900">
-          {t('Keranjang belanja')} ({cart.totalUnit} {t('item')})
-        </span>
-        {cart.quote && (
-          <span className="font-bold text-[var(--brand)] tabular-nums">
-            · {formatRupiah(cart.quote.subtotalIdr)}
+    <>
+      <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs">
+          <ShoppingCart className="h-4 w-4 text-[var(--brand)]" />
+          <span className="font-bold text-slate-900">
+            {t('Keranjang belanja')} ({cart.totalUnit} {t('item')})
           </span>
-        )}
+          {cart.quote && cart.items.length > 0 && (
+            <span className="font-bold text-[var(--brand)] tabular-nums">
+              · {formatRupiah(cart.quote.subtotalIdr)}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTrackingOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <PackageSearch className="h-3.5 w-3.5 text-[var(--brand)]" />
+            {t('Lacak Pesanan')}
+          </button>
+          {onOpenDrawer && cart.items.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenDrawer}
+              className="rounded-full bg-[var(--brand)] px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
+            >
+              {t('Lihat Keranjang & Checkout')}
+            </button>
+          )}
+        </div>
       </div>
-      {onOpenDrawer && (
-        <button
-          type="button"
-          onClick={onOpenDrawer}
-          className="rounded-full bg-[var(--brand)] px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
-        >
-          {t('Lihat Keranjang & Checkout')}
-        </button>
-      )}
-    </div>
+      <OrderTrackingModal open={trackingOpen} onClose={() => setTrackingOpen(false)} />
+    </>
   );
 }

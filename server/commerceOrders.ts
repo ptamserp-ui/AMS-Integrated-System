@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import type {
   KonfigurasiSitus,
+  KuponEcommerceWebsite,
   MetodePembayaranEcommerce,
+  PengaturanEcommerceWebsite,
   PesananEcommerceWebsite,
   ProdukWebsite
 } from '../src/types';
@@ -30,6 +32,83 @@ function text(v: unknown, max: number, required = false): string {
     throw new CartValidationError('INVALID_INPUT', `Panjang teks melebihi batas (${max} karakter).`);
   }
   return trimmed;
+}
+
+export function normalisasiTelepon(v: string): string {
+  const digits = v.replace(/[^0-9]/g, '');
+  if (digits.startsWith('62')) return `0${digits.slice(2)}`;
+  return digits;
+}
+
+export function validasiKuponEcommerce(
+  kodeRaw: string,
+  subtotalIdr: number,
+  ec: PengaturanEcommerceWebsite,
+  now = new Date()
+): { kupon: KuponEcommerceWebsite; diskonIdr: number } {
+  const kode = kodeRaw.trim().toUpperCase();
+  if (!kode || kode.length > 40) {
+    throw new CartValidationError('INVALID_COUPON', 'Kode promo tidak valid.');
+  }
+  const daftar = Array.isArray(ec.kuponPromo) ? ec.kuponPromo : [];
+  const kupon = daftar.find((k) => k.isActive && k.kode.trim().toUpperCase() === kode);
+  if (!kupon) {
+    throw new CartValidationError('COUPON_NOT_FOUND', 'Kode promo tidak ditemukan atau sedang tidak aktif.');
+  }
+  if (kupon.berlakuSampai) {
+    const expiry = Date.parse(kupon.berlakuSampai);
+    if (!Number.isNaN(expiry) && expiry < now.getTime()) {
+      throw new CartValidationError('COUPON_EXPIRED', 'Masa berlaku kode promo telah berakhir.');
+    }
+  }
+  if (typeof kupon.minBelanjaIdr === 'number' && kupon.minBelanjaIdr > 0 && subtotalIdr < kupon.minBelanjaIdr) {
+    throw new CartValidationError(
+      'COUPON_MIN_SPEND',
+      `Minimal belanja untuk kode promo ini adalah Rp ${kupon.minBelanjaIdr.toLocaleString('id-ID')}.`
+    );
+  }
+  let diskonIdr = kupon.tipe === 'persen'
+    ? Math.round((subtotalIdr * Math.min(100, Math.max(0, kupon.nilai))) / 100)
+    : Math.max(0, Math.floor(kupon.nilai));
+  if (typeof kupon.maksDiskonIdr === 'number' && kupon.maksDiskonIdr > 0) {
+    diskonIdr = Math.min(diskonIdr, Math.floor(kupon.maksDiskonIdr));
+  }
+  diskonIdr = Math.min(diskonIdr, subtotalIdr);
+  return { kupon, diskonIdr };
+}
+
+export function hitungRingkasanCheckout(
+  subtotalIdr: number,
+  biayaPengirimanIdr: number,
+  ec: PengaturanEcommerceWebsite,
+  kodeKupon?: string,
+  now = new Date()
+) {
+  let diskonIdr = 0;
+  let kodeAktif: string | undefined;
+  if (kodeKupon && kodeKupon.trim()) {
+    const validated = validasiKuponEcommerce(kodeKupon, subtotalIdr, ec, now);
+    diskonIdr = validated.diskonIdr;
+    kodeAktif = validated.kupon.kode.trim().toUpperCase();
+  }
+  const dasarPajak = Math.max(0, subtotalIdr - diskonIdr);
+  const pajakPersen = typeof ec.pajakPersen === 'number' && Number.isFinite(ec.pajakPersen) && ec.pajakPersen > 0 && ec.pajakPersen <= 100
+    ? ec.pajakPersen
+    : 0;
+  const pajakIdr = pajakPersen > 0 ? Math.round((dasarPajak * pajakPersen) / 100) : 0;
+  const totalIdr = dasarPajak + pajakIdr + biayaPengirimanIdr;
+  if (!Number.isSafeInteger(totalIdr)) {
+    throw new CartValidationError('INVALID_CART', 'Total transaksi terlalu besar.');
+  }
+  return {
+    subtotalIdr,
+    ...(kodeAktif ? { kodeKupon: kodeAktif } : {}),
+    diskonIdr,
+    pajakPersen,
+    pajakIdr,
+    biayaPengirimanIdr,
+    totalIdr
+  };
 }
 
 export function buatPesananEcommerce(
@@ -228,7 +307,8 @@ export function buatPesananEcommerce(
     };
   });
 
-  const totalIdr = subtotalIdr + pengiriman.biayaIdr;
+  const kodeKuponInput = text(input.kodeKupon, 40);
+  const ringkasan = hitungRingkasanCheckout(subtotalIdr, pengiriman.biayaIdr, ec, kodeKuponInput, now);
   const iso = now.toISOString();
   const ym = iso.slice(0, 7).replace('-', '');
   const shortCode = crypto.createHash('sha256').update(requestId).digest('hex').slice(0, 6).toUpperCase();
@@ -242,7 +322,12 @@ export function buatPesananEcommerce(
     metodePembayaran: metode,
     ...(rekeningTujuan ? { rekeningTujuan } : {}),
     ...(metode === 'qris' ? { qrisMerchantNama: ec.qrisMerchantNama } : {}),
-    ...(referensiPembayaran ? { referensiPembayaran } : {}),
+    ...(referensiPembayaran ? { referensiPembayaran, pembayaranDikonfirmasiPada: iso } : {}),
+    invoice: {
+      nomor: `INV-${ym}-${shortCode}`,
+      status: 'Belum Lunas',
+      diterbitkanPada: iso
+    },
     pengiriman,
     pembeli: {
       nama,
@@ -256,9 +341,12 @@ export function buatPesananEcommerce(
       ...(catatanPembeli ? { catatan: catatanPembeli } : {})
     },
     items: resolvedItems,
-    subtotalIdr,
-    biayaPengirimanIdr: pengiriman.biayaIdr,
-    totalIdr,
+    subtotalIdr: ringkasan.subtotalIdr,
+    ...(ringkasan.kodeKupon ? { kodeKupon: ringkasan.kodeKupon } : {}),
+    ...(ringkasan.diskonIdr > 0 ? { diskonIdr: ringkasan.diskonIdr } : {}),
+    ...(ringkasan.pajakPersen > 0 ? { pajakPersen: ringkasan.pajakPersen, pajakIdr: ringkasan.pajakIdr } : {}),
+    biayaPengirimanIdr: ringkasan.biayaPengirimanIdr,
+    totalIdr: ringkasan.totalIdr,
     riwayat: [
       {
         waktu: iso,
@@ -355,12 +443,30 @@ export function perbaruiPesananEcommerce(
   }
 
   const nextBiayaPengiriman = nextPengiriman.biayaIdr;
-  const nextTotal = existing.subtotalIdr + nextBiayaPengiriman;
+  const diskonIdr = typeof existing.diskonIdr === 'number' && existing.diskonIdr > 0 ? existing.diskonIdr : 0;
+  const pajakIdr = typeof existing.pajakIdr === 'number' && existing.pajakIdr > 0 ? existing.pajakIdr : 0;
+  const nextTotal = Math.max(0, existing.subtotalIdr - diskonIdr) + pajakIdr + nextBiayaPengiriman;
   if (!Number.isSafeInteger(nextTotal)) {
     throw new CartValidationError('INVALID_TOTAL', 'Total transaksi melebihi batas.');
   }
 
   const iso = now.toISOString();
+  const baseInvoice = existing.invoice ?? {
+    nomor: existing.nomorPesanan.replace(/^ORD-/, 'INV-'),
+    status: 'Belum Lunas' as const,
+    diterbitkanPada: existing.createdAt
+  };
+  let nextInvoice = { ...baseInvoice };
+  if (nextStatus === 'Dibatalkan') {
+    nextInvoice = { ...nextInvoice, status: 'Dibatalkan' };
+  } else if (nextStatusPembayaran === 'Terverifikasi') {
+    nextInvoice = {
+      ...nextInvoice,
+      status: 'Lunas',
+      dibayarPada: nextInvoice.dibayarPada ?? iso
+    };
+  }
+
   const catatanRiwayat = patch.catatanRiwayat !== undefined
     ? text(patch.catatanRiwayat, 240)
     : nextStatus !== existing.status
@@ -372,6 +478,7 @@ export function perbaruiPesananEcommerce(
     ...existing,
     status: nextStatus,
     statusPembayaran: nextStatusPembayaran,
+    invoice: nextInvoice,
     ...(nextReferensi ? { referensiPembayaran: nextReferensi } : { referensiPembayaran: undefined }),
     ...(nextCatatanAdmin ? { catatanAdmin: nextCatatanAdmin } : { catatanAdmin: undefined }),
     pengiriman: nextPengiriman,
@@ -388,4 +495,62 @@ export function perbaruiPesananEcommerce(
     ].slice(0, 50),
     updatedAt: iso
   };
+}
+
+export function konfirmasiPembayaranPembeli(
+  existing: PesananEcommerceWebsite,
+  referensiRaw: unknown,
+  actor: string,
+  now = new Date()
+): PesananEcommerceWebsite {
+  if (!['Menunggu Pembayaran', 'Menunggu Verifikasi Pembayaran'].includes(existing.status)) {
+    throw new CartValidationError(
+      'INVALID_STATE',
+      'Konfirmasi pembayaran hanya dapat dikirim untuk pesanan yang menunggu pembayaran atau verifikasi.',
+      409
+    );
+  }
+  const referensi = text(referensiRaw, 160, true);
+  if (referensi.length < 3) {
+    throw new CartValidationError('INVALID_INPUT', 'Nomor referensi atau bukti pembayaran minimal 3 karakter.');
+  }
+  const iso = now.toISOString();
+  const updated = perbaruiPesananEcommerce(
+    existing,
+    {
+      status: 'Menunggu Verifikasi Pembayaran',
+      statusPembayaran: 'Menunggu Verifikasi',
+      referensiPembayaran: referensi,
+      catatanRiwayat: `Pembeli mengirimkan konfirmasi pembayaran: ${referensi}`
+    },
+    actor,
+    now
+  );
+  return {
+    ...updated,
+    pembayaranDikonfirmasiPada: iso
+  };
+}
+
+export function lacakPesananPublik(
+  orders: PesananEcommerceWebsite[],
+  nomorPesananRaw: unknown,
+  kontakRaw: unknown
+): Omit<PesananEcommerceWebsite, 'catatanAdmin'> | null {
+  const nomor = typeof nomorPesananRaw === 'string' ? nomorPesananRaw.trim().toUpperCase() : '';
+  const kontak = typeof kontakRaw === 'string' ? kontakRaw.trim() : '';
+  if (!nomor || !kontak) return null;
+
+  const kontakEmail = kontak.toLowerCase();
+  const kontakTelp = normalisasiTelepon(kontak);
+
+  const match = orders.find((o) => {
+    if (!o || o.nomorPesanan.trim().toUpperCase() !== nomor) return false;
+    const emailCocok = o.pembeli?.email?.trim().toLowerCase() === kontakEmail;
+    const telpCocok = kontakTelp.length >= 8 && normalisasiTelepon(o.pembeli?.telepon || '') === kontakTelp;
+    return emailCocok || telpCocok;
+  });
+  if (!match) return null;
+  const { catatanAdmin: _hidden, ...publicOrder } = match;
+  return publicOrder;
 }

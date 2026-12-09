@@ -114,6 +114,7 @@ export interface CheckoutTokoPayload {
   metodePembayaran: MetodePembayaranEcommerce;
   rekeningId?: string;
   referensiPembayaran?: string;
+  kodeKupon?: string;
   pengiriman:
     | { tipe: 'preset'; opsiId: string; catatan?: string }
     | { tipe: 'manual'; namaOpsi: string; estimasi?: string; catatan?: string };
@@ -128,6 +129,72 @@ export interface CheckoutTokoPayload {
     kodePos?: string;
     catatan?: string;
   };
+}
+
+export interface RingkasanKuponToko {
+  subtotalIdr: number;
+  kodeKupon?: string;
+  diskonIdr: number;
+  pajakPersen: number;
+  pajakIdr: number;
+  biayaPengirimanIdr: number;
+  totalIdr: number;
+}
+
+export async function validasiKuponToko(
+  kode: string,
+  subtotalIdr: number,
+  biayaPengirimanIdr: number
+): Promise<RingkasanKuponToko> {
+  const response = await fetch('/api/store/coupon/validate', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kode, subtotalIdr, biayaPengirimanIdr })
+  });
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; summary?: RingkasanKuponToko; pesan?: string } | null;
+  if (!response.ok || !data?.ok || !data.summary) {
+    throw new Error(data?.pesan || 'Kode promo tidak valid.');
+  }
+  return data.summary;
+}
+
+export async function lacakPesananToko(nomorPesanan: string, kontak: string): Promise<PesananEcommerceWebsite> {
+  const response = await fetch('/api/store/orders/track', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nomorPesanan, kontak })
+  });
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; order?: PesananEcommerceWebsite; pesan?: string } | null;
+  if (!response.ok || !data?.ok || !data.order) {
+    throw new Error(data?.pesan || 'Pesanan tidak ditemukan.');
+  }
+  return data.order;
+}
+
+export async function konfirmasiPembayaranToko(
+  nomorPesanan: string,
+  kontak: string,
+  referensiPembayaran: string
+): Promise<PesananEcommerceWebsite> {
+  const response = await fetch('/api/store/orders/confirm-payment', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nomorPesanan, kontak, referensiPembayaran })
+  });
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; order?: PesananEcommerceWebsite; pesan?: string } | null;
+  if (!response.ok || !data?.ok || !data.order) {
+    throw new Error(data?.pesan || 'Gagal mengirim konfirmasi pembayaran.');
+  }
+  return data.order;
 }
 
 export async function kirimCheckoutToko(payload: CheckoutTokoPayload): Promise<PesananEcommerceWebsite> {

@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   Package,
+  Printer,
   QrCode,
   RefreshCw,
   Search,
@@ -20,6 +21,7 @@ import type { PesananEcommerceWebsite } from '../../../types';
 import type { CustomerReview } from '../../../types/customerPortal';
 import { authFetch } from '../../../utils/autentikasi';
 import { formatRupiah } from '../../../utils/payroll';
+import { cetakInvoicePesanan } from '../../../utils/commerceInvoice';
 import { Badge, Modal, Stat, inputClass, labelClass, tombolPrimer, tombolSekunder, type Tone } from '../../ui';
 
 type TabStatus = 'semua' | PesananEcommerceWebsite['status'];
@@ -595,6 +597,14 @@ export default function EcommerceDashboard({
                           Tandai Selesai
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => cetakInvoicePesanan(ord)}
+                        className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1.5 text-2xs font-bold text-slate-700 cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Invoice
+                      </button>
                       <button
                         type="button"
                         onClick={() => bukaDetail(ord)}

@@ -349,7 +349,25 @@ const translations: Record<string, string> = {
   'Berat': 'Weight',
   'Ketersediaan & Sertifikasi': 'Availability & Certification',
   'Ber-TKDN': 'TKDN Listed',
-  'Reset': 'Reset'
+  'Reset': 'Reset',
+  'Pilih Alamat Tersimpan': 'Choose Saved Address',
+  'Kode Promo / Kupon (Opsional)': 'Promo / Coupon Code (Optional)',
+  'Masukkan kode promo': 'Enter promo code',
+  'Terapkan': 'Apply',
+  'Kupon aktif': 'Active coupon',
+  'Diskon Promo': 'Promo Discount',
+  'Cetak Invoice': 'Print Invoice',
+  'Lacak Pesanan': 'Track Order',
+  'Lacak Pesanan & Konfirmasi Bayar': 'Track Order & Confirm Payment',
+  'Email atau No. Telepon': 'Email or Phone Number',
+  'Mencari pesanan…': 'Searching order…',
+  'Konfirmasi Pembayaran': 'Payment Confirmation',
+  'Konfirmasi pembayaran berhasil dikirim. Tim kami akan segera memverifikasi.':
+    'Payment confirmation submitted. Our team will verify it shortly.',
+  'Masukkan nomor referensi transfer bank / ID transaksi QRIS agar tim kami dapat memverifikasi pesanan Anda.':
+    'Enter your bank transfer reference or QRIS transaction ID so our team can verify your order.',
+  'Kirim': 'Submit',
+  'Tutup': 'Close'
 };
 
 const WebsiteLanguageContext = createContext<WebsiteLanguage>('id');

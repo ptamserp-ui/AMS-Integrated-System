@@ -2041,6 +2041,18 @@ export interface OpsiPengirimanWebsite {
   keterangan?: string;
 }
 
+export interface KuponEcommerceWebsite {
+  id: string;
+  kode: string;
+  nama: string;
+  tipe: 'persen' | 'nominal';
+  nilai: number;
+  minBelanjaIdr?: number;
+  maksDiskonIdr?: number;
+  berlakuSampai?: string;
+  isActive: boolean;
+}
+
 export interface PengaturanEcommerceWebsite {
   aktif: boolean;
   izinkanPengirimanManual: boolean;
@@ -2051,6 +2063,8 @@ export interface PengaturanEcommerceWebsite {
   qrisImageUrl?: string;
   qrisCatatan?: string;
   opsiPengiriman: OpsiPengirimanWebsite[];
+  pajakPersen?: number;
+  kuponPromo?: KuponEcommerceWebsite[];
   catatanCheckout?: string;
 }
 
@@ -2061,6 +2075,13 @@ export interface RiwayatPesananEcommerce {
   status: PesananEcommerceWebsite['status'];
   aktor: string;
   catatan?: string;
+}
+
+export interface InvoicePesananEcommerce {
+  nomor: string;
+  status: 'Belum Lunas' | 'Lunas' | 'Dibatalkan';
+  diterbitkanPada: string;
+  dibayarPada?: string;
 }
 
 export interface PesananEcommerceWebsite {
@@ -2080,6 +2101,8 @@ export interface PesananEcommerceWebsite {
   };
   qrisMerchantNama?: string;
   referensiPembayaran?: string;
+  pembayaranDikonfirmasiPada?: string;
+  invoice?: InvoicePesananEcommerce;
   pengiriman: {
     tipe: 'preset' | 'manual';
     opsiId?: string;
@@ -2111,6 +2134,10 @@ export interface PesananEcommerceWebsite {
     lineTotalIdr: number;
   }>;
   subtotalIdr: number;
+  kodeKupon?: string;
+  diskonIdr?: number;
+  pajakPersen?: number;
+  pajakIdr?: number;
   biayaPengirimanIdr: number;
   totalIdr: number;
   catatanAdmin?: string;

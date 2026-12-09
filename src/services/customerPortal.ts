@@ -64,6 +64,8 @@ export const customerApi = {
     request<{ order: PesananEcommerceWebsite }>(`/store-orders/${encodeURIComponent(id)}/terima`, 'POST'),
   cancelStoreOrder: (id: string, alasan: string) =>
     request<{ order: PesananEcommerceWebsite }>(`/store-orders/${encodeURIComponent(id)}/batal`, 'POST', { alasan }),
+  confirmStoreOrderPayment: (id: string, referensiPembayaran: string) =>
+    request<{ order: PesananEcommerceWebsite }>(`/store-orders/${encodeURIComponent(id)}/konfirmasi-bayar`, 'POST', { referensiPembayaran }),
   wishlist: () => request<{ items: CustomerWishlistItem[] }>('/wishlist'),
   toggleWishlist: (item: { produkId: string; varianId: string; nama: string; hargaIdr?: number; imageUrl?: string }) =>
     request<{ items: CustomerWishlistItem[]; added: boolean }>('/wishlist', 'POST', item),
