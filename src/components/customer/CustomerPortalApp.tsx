@@ -5,7 +5,7 @@ import {
 } from 'firebase/auth';
 import {
   ArrowLeft, Bell, Building2, CheckCircle2, CircleUserRound, ClipboardList, CreditCard, Heart, KeyRound, LogOut, Mail,
-  Minus, PackageSearch, Pencil, Plus, Printer, QrCode, Search, ShieldCheck, ShoppingBag, Star, Trash2, Truck, X
+  Minus, Pencil, Plus, Printer, QrCode, ShieldCheck, ShoppingBag, Star, Trash2, Truck, X
 } from 'lucide-react';
 import { customerApi, CustomerApiError } from '../../services/customerPortal';
 import { customerFirebaseMessage, getCustomerFirebase } from '../../services/customerFirebase';
@@ -30,10 +30,10 @@ import {
 
 type Page =
   | 'masuk' | 'daftar' | 'lupa-sandi' | 'verifikasi' | 'ringkasan' | 'profil'
-  | 'katalog' | 'keranjang' | 'pesanan' | 'wishlist' | 'ulasan' | 'pembayaran' | 'alamat' | 'notifikasi';
+  | 'keranjang' | 'pesanan' | 'wishlist' | 'ulasan' | 'pembayaran' | 'alamat' | 'notifikasi';
 const pages: Page[] = [
   'masuk', 'daftar', 'lupa-sandi', 'verifikasi', 'ringkasan', 'profil',
-  'katalog', 'keranjang', 'pesanan', 'wishlist', 'ulasan', 'pembayaran', 'alamat', 'notifikasi'
+  'keranjang', 'pesanan', 'wishlist', 'ulasan', 'pembayaran', 'alamat', 'notifikasi'
 ];
 const initialPage = (): Page => {
   const part = window.location.pathname.replace(/^\/akun\/?/, '');
@@ -70,12 +70,6 @@ export default function CustomerPortalApp() {
   // Set while a Google identity is signed in but still needs a customer profile (username, company, consent).
   const [googleEmail, setGoogleEmail] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<CustomerCatalogItem[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [catalogQuery, setCatalogQuery] = useState('');
-  const [category, setCategory] = useState('');
-  const [detailProduct, setDetailProduct] = useState<CustomerCatalogItem | null>(null);
-  const [detailVariantId, setDetailVariantId] = useState('');
-  const catalogRequestRef = useRef(0);
   const [cart, setCart] = useState<CustomerCart>({ items: [], revision: 0, updatedAt: '' });
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
@@ -136,7 +130,6 @@ export default function CustomerPortalApp() {
     setCheckoutAddressId('');
     setCheckoutNote('');
     orderRequestRef.current = null;
-    setDetailProduct(null);
     setEditingAddressId(undefined);
   };
   useEffect(() => {
@@ -155,7 +148,6 @@ export default function CustomerPortalApp() {
     ]);
     if (!isActive()) return;
     setCatalog(catalogData.items);
-    setCategories(catalogData.categories);
     setCart(cartData.cart);
     setAddresses(addressData.items);
     setNotifications(notificationData.items);
@@ -346,33 +338,6 @@ export default function CustomerPortalApp() {
     if (status?.authAvailable) await signOut(firebase());
     setNotice(all ? 'Anda telah keluar dari semua perangkat.' : 'Anda telah keluar dari Customer Portal.');
   });
-  const muatKatalog = async (query: string, selectedCategory: string) => {
-    const requestId = ++catalogRequestRef.current;
-    const params = new URLSearchParams();
-    if (query.trim()) params.set('q', query.trim());
-    if (selectedCategory) params.set('kategori', selectedCategory);
-    const result = await customerApi.catalog(params.size ? `?${params.toString()}` : '');
-    if (requestId !== catalogRequestRef.current) return;
-    setCatalog(result.items);
-    setCategories(result.categories);
-  };
-  const tambahKeKeranjang = (item: CustomerCatalogItem, variantId = item.varian[0]?.id) => run(async () => {
-    const variant = item.varian.find((entry) => entry.id === variantId);
-    if (!variant) throw new Error('Produk ini belum memiliki varian SKU yang dapat dipesan.');
-    const existing = cart.items.find((row) => row.produkId === item.id && row.varianId === variant.id);
-    const next = [
-      ...cart.items.filter((row) => !(row.produkId === item.id && row.varianId === variant.id)),
-      { produkId: item.id, varianId: variant.id, jumlah: (existing?.jumlah ?? 0) + 1 }
-    ];
-    const result = await customerApi.updateCart(next);
-    setCart(result.cart);
-    setNotice(`${item.nama} ditambahkan ke keranjang.`);
-  });
-  const bukaDetailProduk = (id: string) => void run(async () => {
-    const result = await customerApi.catalogDetail(id);
-    setDetailProduct(result.item);
-    setDetailVariantId(result.item.varian[0]?.id ?? '');
-  });
   const ubahJumlahKeranjang = (produkId: string, varianId: string, jumlah: number) => void run(async () => {
     const next = cart.items
       .map((item) => item.produkId === produkId && item.varianId === varianId ? { ...item, jumlah } : item)
@@ -445,7 +410,7 @@ export default function CustomerPortalApp() {
       <input className={inputClass} value={value} onChange={(e) => setter(e.target.value)} disabled={busy} {...options} />
     </label>
   );
-  const actualPage = account ? (['profil', 'katalog', 'keranjang', 'pesanan', 'wishlist', 'ulasan', 'pembayaran', 'alamat', 'notifikasi'].includes(page) ? page : 'ringkasan') :
+  const actualPage = account ? (['profil', 'keranjang', 'pesanan', 'wishlist', 'ulasan', 'pembayaran', 'alamat', 'notifikasi'].includes(page) ? page : 'ringkasan') :
     (['daftar', 'lupa-sandi', 'verifikasi'].includes(page) ? page : 'masuk');
   const unreadCount = notifications.filter((item) => !item.dibaca).length;
   const canOrder = Boolean(account && (account.aksesDeveloper || account.status === 'aktif'));
@@ -453,7 +418,7 @@ export default function CustomerPortalApp() {
   const title = loading ? 'Memuat akun' : !status?.enabled ? 'Customer Portal' : {
     masuk: 'Masuk ke akun customer', daftar: 'Daftar akun customer', 'lupa-sandi': 'Lupa kata sandi',
     verifikasi: 'Verifikasi email Anda', ringkasan: 'Dashboard Pelanggan', profil: 'Profil & keamanan akun',
-    katalog: 'Katalog produk', keranjang: 'Keranjang belanja', pesanan: 'Pesanan saya',
+    keranjang: 'Keranjang belanja', pesanan: 'Pesanan saya',
     wishlist: 'Wishlist & Produk Favorit', ulasan: 'Ulasan Saya', pembayaran: 'Metode Pembayaran',
     alamat: 'Alamat pengiriman', notifikasi: 'Notifikasi'
   }[actualPage];
@@ -474,7 +439,6 @@ export default function CustomerPortalApp() {
           <nav aria-label="Navigasi customer" className="flex flex-wrap gap-2 md:flex-col">
             <button className={secondaryClass} onClick={() => go('ringkasan')} aria-current={actualPage === 'ringkasan' ? 'page' : undefined}>Ringkasan akun</button>
             <button className={secondaryClass} onClick={() => { setSelectedOrder(null); setSelectedStoreOrder(null); go('pesanan'); }} aria-current={actualPage === 'pesanan' ? 'page' : undefined}>Pesanan saya <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs">{storeOrders.length + orders.length}</span></button>
-            <button className={secondaryClass} onClick={() => go('katalog')} aria-current={actualPage === 'katalog' ? 'page' : undefined}>Katalog produk</button>
             <button className={secondaryClass} onClick={() => go('keranjang')} aria-current={actualPage === 'keranjang' ? 'page' : undefined}>Keranjang <span className="ml-1 rounded-full bg-teal-100 px-2 py-0.5 text-xs">{cart.items.length}</span></button>
             <button className={secondaryClass} onClick={() => go('wishlist')} aria-current={actualPage === 'wishlist' ? 'page' : undefined}>Wishlist <span className="ml-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-700">{wishlist.length}</span></button>
             <button className={secondaryClass} onClick={() => go('ulasan')} aria-current={actualPage === 'ulasan' ? 'page' : undefined}>Ulasan saya ({reviews.length})</button>
@@ -539,56 +503,10 @@ export default function CustomerPortalApp() {
                 </div>}
                 <p className="text-sm leading-relaxed text-slate-600">Harga, PPN, ongkir dan ketersediaan ditetapkan tim sales melalui penawaran. Penawaran, invoice dan pembayaran online belum tersedia di portal; tim kami akan menindaklanjuti permintaan Anda.</p>
                 <div className="flex flex-wrap gap-3">
-                  <button className={primaryClass} onClick={() => go('katalog')}>Lihat katalog produk</button>
+                  <a href="/web/?halaman=produk" className={`${primaryClass} inline-flex items-center justify-center`}>Belanja di Website</a>
                   <button className={secondaryClass} onClick={() => go('keranjang')}>Buka keranjang</button>
                   <button className={secondaryClass} onClick={() => { setSelectedOrder(null); go('pesanan'); }}>Pesanan saya</button>
                 </div>
-              </div>
-            ) : account && actualPage === 'katalog' ? (
-              <div className="mt-6 space-y-5">
-                <form className="grid gap-3 sm:grid-cols-[1fr_220px_auto]" onSubmit={(event) => {
-                  event.preventDefault();
-                  void run(() => muatKatalog(catalogQuery, category));
-                }}>
-                  <label className="block">
-                    <span className="sr-only">Cari produk</span>
-                    <input className={inputClass} value={catalogQuery} onChange={(e) => setCatalogQuery(e.target.value)} placeholder="Cari nama, merek, SKU atau izin edar" />
-                  </label>
-                  <select className={inputClass} value={category} onChange={(e) => {
-                    setCategory(e.target.value);
-                    void run(() => muatKatalog(catalogQuery, e.target.value));
-                  }}>
-                    <option value="">Semua kategori</option>
-                    {categories.map((item) => <option key={item} value={item}>{item}</option>)}
-                  </select>
-                  <button disabled={busy} className={secondaryClass}><Search className="mr-2 inline h-4 w-4" />Cari</button>
-                </form>
-                {catalog.length === 0 ? (
-                  <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-                    <PackageSearch className="mx-auto mb-3 h-8 w-8 text-slate-300" /> Tidak ada produk yang cocok.
-                  </div>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {catalog.map((item) => (
-                      <article key={item.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                        <div className="aspect-[16/9] bg-slate-100">
-                          {item.imageUrls[0] ? <img src={item.imageUrls[0]} alt={item.nama} loading="lazy" className="h-full w-full object-contain" /> :
-                            <div className="flex h-full items-center justify-center"><PackageSearch className="h-10 w-10 text-slate-300" /></div>}
-                        </div>
-                        <div className="space-y-2 p-4">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{item.kategori}</p>
-                          <h2 className="font-bold leading-snug">{item.nama}</h2>
-                          <p className="line-clamp-2 text-sm text-slate-600">{item.spesifikasi || item.tipeModel}</p>
-                          <p className="text-xs text-slate-500">{item.nomorIzinEdar || 'Izin edar tidak tersedia'} · Ketersediaan dikonfirmasi saat penawaran</p>
-                          <p className="text-sm font-semibold text-slate-800">{item.hargaTayang || 'Harga melalui penawaran sales'}</p>
-                          <button disabled={busy} className={`${primaryClass} w-full`} onClick={() => bukaDetailProduk(item.id)}>
-                            <Plus className="mr-2 inline h-4 w-4" /> Lihat detail & pilih varian
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                )}
               </div>
             ) : account && actualPage === 'keranjang' ? (
               <div className="mt-6 space-y-4">
@@ -596,7 +514,7 @@ export default function CustomerPortalApp() {
                   <div className="rounded-xl border border-slate-200 p-8 text-center">
                     <ShoppingBag className="mx-auto mb-3 h-8 w-8 text-slate-300" />
                     <p className="text-sm text-slate-600">Keranjang masih kosong.</p>
-                    <button className={`${primaryClass} mt-4`} onClick={() => go('katalog')}>Cari produk</button>
+                    <a href="/web/?halaman=produk" className={`${primaryClass} mt-4 inline-flex items-center justify-center`}>Belanja di Website</a>
                   </div>
                 ) : cart.items.map((row) => {
                   const product = catalog.find((item) => item.id === row.produkId);
@@ -921,7 +839,7 @@ export default function CustomerPortalApp() {
                 {wishlist.length === 0 ? (
                   <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
                     <Heart className="mx-auto mb-3 h-8 w-8 text-slate-300" /> Belum ada produk favorit.
-                    <div className="mt-4"><button className={primaryClass} onClick={() => go('katalog')}>Jelajahi Katalog</button></div>
+                    <div className="mt-4"><a href="/web/?halaman=produk" className={`${primaryClass} inline-flex items-center justify-center`}>Belanja di Website</a></div>
                   </div>
                 ) : (
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1134,53 +1052,6 @@ export default function CustomerPortalApp() {
           {account && <p className="mt-5 flex items-center gap-2 text-xs text-slate-500"><Building2 className="h-4 w-4" /> Remedi-AMS Customer Portal</p>}
         </main>
       </div>
-      {account && detailProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setDetailProduct(null);
-        }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="product-detail-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">{detailProduct.kategori}</p>
-                <h2 id="product-detail-title" className="mt-1 text-xl font-bold">{detailProduct.nama}</h2>
-              </div>
-              <button type="button" className={secondaryClass} aria-label="Tutup detail produk" onClick={() => setDetailProduct(null)}><X className="h-5 w-5" /></button>
-            </div>
-            {detailProduct.imageUrls[0] && <img src={detailProduct.imageUrls[0]} alt={detailProduct.nama} className="mt-5 max-h-64 w-full rounded-xl bg-slate-50 object-contain" />}
-            <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-slate-500">Model</dt><dd className="font-medium">{detailProduct.tipeModel || '-'}</dd></div>
-              <div><dt className="text-slate-500">Produsen</dt><dd className="font-medium">{detailProduct.produsen || '-'}</dd></div>
-              <div><dt className="text-slate-500">Izin edar</dt><dd className="font-medium">{detailProduct.nomorIzinEdar || 'Informasi tidak tersedia'}</dd></div>
-              <div><dt className="text-slate-500">Status izin edar</dt><dd className="font-medium">{detailProduct.statusIzinEdar || 'Informasi tidak tersedia'}</dd></div>
-            </dl>
-            {detailProduct.spesifikasi && <div className="mt-4"><h3 className="text-sm font-semibold">Spesifikasi</h3><p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">{detailProduct.spesifikasi}</p></div>}
-            <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              Harga akhir dan ketersediaan dikonfirmasi oleh tim sales melalui penawaran.
-            </div>
-            {detailProduct.varian.length > 0 && (
-              <div className="mt-5 space-y-3">
-                <label className="block space-y-1.5 text-sm font-medium text-slate-700">
-                  <span>Pilih SKU / varian</span>
-                  <select className={inputClass} value={detailVariantId} onChange={(event) => setDetailVariantId(event.target.value)}>
-                    {detailProduct.varian.map((variant) => (
-                      <option key={variant.id} value={variant.id}>
-                        {[variant.kodeSKU, variant.tipeModel, variant.nomorIzinEdar].filter(Boolean).join(' · ') || variant.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button disabled={busy || !detailVariantId} className={`${primaryClass} w-full`} onClick={() => {
-                  void tambahKeKeranjang(detailProduct, detailVariantId).then((saved) => {
-                    if (saved) setDetailProduct(null);
-                  });
-                }}>
-                  <Plus className="mr-2 inline h-4 w-4" /> Tambahkan varian ke keranjang
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
     </div>
   );
 }
