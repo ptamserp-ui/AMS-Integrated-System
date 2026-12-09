@@ -303,11 +303,21 @@ export default function CustomerPortalApp() {
           }
         }
         setRegistrationIdentity(user.email?.toLowerCase() ?? null);
+        let regResult;
         try {
-          await customerApi.register(await user.getIdToken(true), username, profile, status.privacyVersion);
+          regResult = await customerApi.register(await user.getIdToken(true), username, profile, status.privacyVersion);
         } catch (e) {
           if (e instanceof CustomerApiError && e.code === 'USERNAME_TAKEN') setUsernameHint({ ok: false, pesan: e.message });
           throw e;
+        }
+        if (regResult.accessToken) {
+          applyAccount(regResult.account);
+          go('ringkasan');
+          await signOut(auth);
+          setRegistrationIdentity(null);
+          setGoogleEmail(null);
+          await loadWorkspace();
+          return;
         }
         if (user.emailVerified) { await exchange(); return; }
         go('verifikasi');

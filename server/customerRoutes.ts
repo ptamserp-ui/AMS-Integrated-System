@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import type {
   CustomerAddress,
@@ -8,8 +9,16 @@ import type { PesananEcommerceWebsite } from '../src/types';
 import { customerProfileError, customerUsernameError, normalizeCustomerUsername } from '../src/types/customerPortal';
 import { CustomerError, ServerCustomerStore } from './customerStore';
 import type { CustomerIdentityService, CustomerIdentityState } from './customerAuth';
+import {
+  CUSTOMER_ACCESS_TOKEN_TTL_SECONDS,
+  extractBearerToken,
+  resolveCustomerJwtSecret,
+  signCustomerAccessToken,
+  verifyCustomerAccessToken
+} from './customerJwt';
 
 export const CUSTOMER_COOKIE = 'ams_customer_session';
+export const CUSTOMER_ACCESS_COOKIE = 'ams_customer_access';
 type ResolvedCustomer = Omit<NonNullable<ReturnType<ServerCustomerStore['resolve']>>, 'session'> & {
   session?: NonNullable<ReturnType<ServerCustomerStore['resolve']>>['session'];
   developer?: true;
@@ -37,16 +46,59 @@ export function requireCustomerOrigin(origin?: string) {
   };
 }
 
-export const sessionToken = (req: Request): string => {
-  const cookie = req.headers.cookie?.split(';').map((s) => s.trim()).find((s) => s.startsWith(`${CUSTOMER_COOKIE}=`));
-  return cookie?.slice(CUSTOMER_COOKIE.length + 1) ?? '';
+function readCookie(req: Request, name: string): string {
+  const cookie = req.headers.cookie?.split(';').map((s) => s.trim()).find((s) => s.startsWith(`${name}=`));
+  return cookie?.slice(name.length + 1) ?? '';
+}
+
+export const sessionToken = (req: Request): string => readCookie(req, CUSTOMER_COOKIE);
+
+export const accessTokenFromRequest = (req: Request): { token: string; source: 'bearer' | 'cookie' | 'none' } => {
+  const bearer = extractBearerToken(req.headers.authorization);
+  if (bearer) return { token: bearer, source: 'bearer' };
+  const fromCookie = readCookie(req, CUSTOMER_ACCESS_COOKIE);
+  if (fromCookie) return { token: fromCookie, source: 'cookie' };
+  return { token: '', source: 'none' };
 };
+
+export function resolveCustomerFromRequest(
+  req: Request,
+  store: ServerCustomerStore | null,
+  jwtSecret: Buffer
+) {
+  if (!store) return null;
+  const { token, source } = accessTokenFromRequest(req);
+  if (token) {
+    const verified = verifyCustomerAccessToken(token, jwtSecret);
+    if (verified.ok) {
+      const resolved = store.resolveBySessionHash(verified.payload.sid);
+      if (resolved && resolved.account.id === verified.payload.sub) {
+        return resolved;
+      }
+    }
+    if (source === 'bearer') return null;
+  }
+  const refresh = sessionToken(req);
+  return refresh ? store.resolve(refresh) : null;
+}
 
 function customerCookie(req: Request, res: Response, token: string, origin?: string) {
   res.cookie(CUSTOMER_COOKIE, token, {
     httpOnly: true, secure: origin ? new URL(origin).protocol === 'https:' : req.secure,
     sameSite: 'lax', path: '/api/customer', maxAge: token ? 7 * 86400000 : 0
   });
+}
+
+function customerAccessCookie(req: Request, res: Response, accessToken: string, origin?: string) {
+  res.cookie(CUSTOMER_ACCESS_COOKIE, accessToken, {
+    httpOnly: true, secure: origin ? new URL(origin).protocol === 'https:' : req.secure,
+    sameSite: 'lax', path: '/', maxAge: accessToken ? CUSTOMER_ACCESS_TOKEN_TTL_SECONDS * 1000 : 0
+  });
+}
+
+function clearCustomerCookies(req: Request, res: Response, origin?: string) {
+  customerCookie(req, res, '', origin);
+  customerAccessCookie(req, res, '', origin);
 }
 
 function fields(body: unknown, allowed: string[]): Record<string, unknown> {
@@ -150,11 +202,35 @@ export function createCustomerRouter(options: {
   identity: CustomerIdentityService;
   status: () => CustomerPortalStatus;
   origin?: string;
+  jwtSecret?: Buffer;
   catalog?: () => unknown;
   storeOrders?: CustomerStoreOrdersBridge;
 }) {
   const router = express.Router();
   const { store, identity, origin } = options;
+  const jwtSecret = options.jwtSecret ?? resolveCustomerJwtSecret();
+  const issueJwtForSession = (
+    req: Request,
+    res: Response,
+    loginResult: { token: string; account: ResolvedCustomer['account']; expiresAt: number },
+    uid: string,
+    authTime: number
+  ) => {
+    const sid = crypto.createHash('sha256').update(loginResult.token).digest('hex');
+    const signed = signCustomerAccessToken(
+      { sub: loginResult.account.id, email: loginResult.account.email, uid, sid, authTime },
+      jwtSecret
+    );
+    customerCookie(req, res, loginResult.token, origin);
+    customerAccessCookie(req, res, signed.accessToken, origin);
+    return {
+      account: loginResult.account,
+      accessToken: signed.accessToken,
+      tokenType: signed.tokenType,
+      expiresIn: signed.expiresIn,
+      expiresAt: loginResult.expiresAt
+    };
+  };
   const handle = (handler: (req: Request, res: Response) => Promise<unknown> | unknown) =>
     (req: Request, res: Response, next: NextFunction) => { Promise.resolve().then(() => handler(req, res)).catch(next); };
   const sameOrigin = requireCustomerOrigin(origin);
@@ -193,7 +269,13 @@ export function createCustomerRouter(options: {
     }
     const input = profile(body);
     const verified = await verifyIdentity(body);
-    res.status(201).json({ account: store!.register(verified, input, status.privacyVersion, typeof body.username === 'string' ? body.username : undefined) });
+    const account = store!.register(verified, input, status.privacyVersion, typeof body.username === 'string' ? body.username : undefined);
+    // Jika email sudah terverifikasi (mis. Google OAuth), langsung terbitkan JWT Access + Refresh Token
+    if (verified.emailVerified && account.status !== 'ditangguhkan') {
+      const loginResult = store!.login(verified);
+      return res.status(201).json(issueJwtForSession(req, res, loginResult, verified.uid, verified.authTime));
+    }
+    res.status(201).json({ account, emailVerificationRequired: true });
   }));
 
   router.post('/auth/cek-username', rateLimit(30, 900000), handle((req, res) => {
@@ -244,27 +326,102 @@ export function createCustomerRouter(options: {
       throw new CustomerError(403, 'EMAIL_UNVERIFIED', 'Email belum terverifikasi. Tautan verifikasi telah dikirim ke email terdaftar.');
     }
     const result = store!.login(verified);
-    customerCookie(req, res, result.token, origin);
-    res.json({ account: result.account, expiresAt: result.expiresAt });
+    res.json(issueJwtForSession(req, res, result, verified.uid, verified.authTime));
   }));
 
   router.post('/auth/sesi', rateLimit(20, 900000), handle(async (req, res) => {
     const body = fields(req.body, ['idToken']);
     const verified = await verifyIdentity(body);
     const result = store!.login(verified);
-    customerCookie(req, res, result.token, origin);
-    res.json({ account: result.account, expiresAt: result.expiresAt });
+    res.json(issueJwtForSession(req, res, result, verified.uid, verified.authTime));
+  }));
+
+  // Refresh JWT Access Token (15 menit) menggunakan HttpOnly Refresh Token Cookie (7 hari)
+  router.post('/auth/refresh', rateLimit(60, 900000), handle(async (req, res) => {
+    const refresh = sessionToken(req);
+    const resolved = refresh ? store!.resolve(refresh) : null;
+    if (!resolved) {
+      clearCustomerCookies(req, res, origin);
+      throw new CustomerError(401, 'CUSTOMER_UNAUTHORIZED', 'Sesi customer berakhir. Silakan masuk kembali.');
+    }
+    let current: CustomerIdentityState;
+    try { current = await identity.read(resolved.uid); } catch (error) {
+      if (error instanceof CustomerError && error.status === 401) {
+        store!.revokeAll(resolved.account.id);
+        clearCustomerCookies(req, res, origin);
+      }
+      throw error;
+    }
+    if (current.disabled || !current.emailVerified || current.email !== resolved.session.email ||
+        resolved.session.authTime < current.validAfter) {
+      store!.revokeAll(resolved.account.id);
+      clearCustomerCookies(req, res, origin);
+      throw new CustomerError(401, 'CUSTOMER_UNAUTHORIZED', 'Identitas berubah. Silakan masuk kembali.');
+    }
+    const latest = store!.resolve(refresh);
+    if (!latest) {
+      clearCustomerCookies(req, res, origin);
+      throw new CustomerError(401, 'CUSTOMER_UNAUTHORIZED', 'Sesi customer telah dicabut.');
+    }
+    store!.touch(latest.session.hash);
+    const signed = signCustomerAccessToken(
+      {
+        sub: latest.account.id,
+        email: latest.account.email,
+        uid: latest.uid,
+        sid: latest.session.hash,
+        authTime: latest.session.authTime
+      },
+      jwtSecret
+    );
+    customerAccessCookie(req, res, signed.accessToken, origin);
+    res.json({
+      account: latest.account,
+      accessToken: signed.accessToken,
+      tokenType: signed.tokenType,
+      expiresIn: signed.expiresIn,
+      expiresAt: latest.session.expiresAt
+    });
   }));
 
   // Logout must remain available when Firebase is unreachable or the session has expired.
   router.post('/auth/keluar', handle((req, res) => {
     store!.logout(sessionToken(req));
-    customerCookie(req, res, '', origin);
+    clearCustomerCookies(req, res, origin);
     res.json({ ok: true });
   }));
 
   const attachCustomer = async (req: Request, res: Response) => {
-    const resolved = store!.resolve(sessionToken(req));
+    const { token: accessJwt, source } = accessTokenFromRequest(req);
+    let resolved: ReturnType<ServerCustomerStore['resolve']> = null;
+    let resolvedViaJwt = false;
+
+    if (accessJwt) {
+      const verifiedJwt = verifyCustomerAccessToken(accessJwt, jwtSecret);
+      if (verifiedJwt.ok) {
+        const candidate = store!.resolveBySessionHash(verifiedJwt.payload.sid);
+        if (candidate && candidate.account.id === verifiedJwt.payload.sub) {
+          resolved = candidate;
+          resolvedViaJwt = true;
+        }
+      } else if (source === 'bearer') {
+        throw new CustomerError(
+          401,
+          verifiedJwt.reason === 'expired' ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN',
+          verifiedJwt.reason === 'expired'
+            ? 'Access token kedaluwarsa. Memperbarui sesi…'
+            : 'Token autentikasi tidak valid.'
+        );
+      }
+    }
+
+    if (!resolved) {
+      const refresh = sessionToken(req);
+      if (refresh) {
+        resolved = store!.resolve(refresh);
+      }
+    }
+
     if (!resolved && req.auth?.user.isHiddenDeveloper === true) {
       // The single hidden developer is not an employee; its ERP session grants an isolated portal workspace.
       req.customerAuth = { account: store!.developerWorkspace(req.auth.user), uid: '', developer: true };
@@ -275,20 +432,33 @@ export function createCustomerRouter(options: {
     try { current = await identity.read(resolved.uid); } catch (error) {
       if (error instanceof CustomerError && error.status === 401) {
         store!.revokeAll(resolved.account.id);
-        customerCookie(req, res, '', origin);
+        clearCustomerCookies(req, res, origin);
       }
       throw error;
     }
     if (current.disabled || !current.emailVerified || current.email !== resolved.session.email ||
         resolved.session.authTime < current.validAfter) {
       store!.revokeAll(resolved.account.id);
-      customerCookie(req, res, '', origin);
+      clearCustomerCookies(req, res, origin);
       throw new CustomerError(401, 'CUSTOMER_UNAUTHORIZED', 'Identitas berubah. Silakan masuk kembali.');
     }
     // Re-resolve after I/O: a parallel logout must not resurrect the session.
-    const latest = store!.resolve(sessionToken(req));
+    const latest = store!.resolveBySessionHash(resolved.session.hash);
     if (!latest) throw new CustomerError(401, 'CUSTOMER_UNAUTHORIZED', 'Sesi customer telah dicabut.');
     store!.touch(latest.session.hash);
+    if (!resolvedViaJwt) {
+      const signed = signCustomerAccessToken(
+        {
+          sub: latest.account.id,
+          email: latest.account.email,
+          uid: latest.uid,
+          sid: latest.session.hash,
+          authTime: latest.session.authTime
+        },
+        jwtSecret
+      );
+      customerAccessCookie(req, res, signed.accessToken, origin);
+    }
     req.customerAuth = latest;
   };
   router.use((req, res, next) => { attachCustomer(req, res).then(() => next()).catch(next); });
@@ -503,7 +673,7 @@ export function createCustomerRouter(options: {
     const customer = req.customerAuth!;
     if (customer.developer) throw new CustomerError(409, 'DEVELOPER_SESSION', 'Akses developer mengikuti sesi ERP. Keluar melalui ERP.');
     store!.revokeAll(customer.account.id);
-    customerCookie(req, res, '', origin);
+    clearCustomerCookies(req, res, origin);
     await identity.revoke(customer.uid);
     res.json({ ok: true });
   }));

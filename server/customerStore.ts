@@ -561,7 +561,12 @@ export class ServerCustomerStore {
 
   resolve(token: string): { session: CustomerSession; account: CustomerAccount; uid: string } | null {
     if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) return null;
-    const session = this.data.sessions.find((s) => s.hash === tokenHash(token));
+    return this.resolveBySessionHash(tokenHash(token));
+  }
+
+  resolveBySessionHash(hash: string): { session: CustomerSession; account: CustomerAccount; uid: string } | null {
+    if (!/^[a-f0-9]{64}$/.test(hash)) return null;
+    const session = this.data.sessions.find((s) => s.hash === hash);
     const customer = session && this.data.customers.find((c) => c.id === session.customerId);
     const now = this.now();
     if (!session || !customer || customer.status === 'ditangguhkan' || customer.status === 'menunggu-email' ||

@@ -16,30 +16,109 @@ export class CustomerApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
 
-async function request<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+export interface CustomerAuthResponse {
+  account: CustomerAccount;
+  accessToken?: string;
+  tokenType?: 'Bearer';
+  expiresIn?: number;
+  expiresAt?: number;
+  emailVerificationRequired?: boolean;
+}
+
+/** Access Token JWT disimpan hanya di memori (bukan localStorage) untuk mencegah pencurian XSS;
+ *  Refresh Token tersimpan aman di HttpOnly Cookie dan dipakai otomatis saat access token habis. */
+let memoryAccessToken: string | null = null;
+let pendingRefresh: Promise<boolean> | null = null;
+
+export function getCustomerAccessToken(): string | null {
+  return memoryAccessToken;
+}
+
+export function clearCustomerAccessToken(): void {
+  memoryAccessToken = null;
+}
+
+function captureAccessToken(data: unknown): void {
+  if (data && typeof data === 'object' && 'accessToken' in data && typeof (data as Record<string, unknown>).accessToken === 'string') {
+    memoryAccessToken = (data as Record<string, unknown>).accessToken as string;
+  }
+}
+
+async function refreshAccessToken(): Promise<boolean> {
+  if (pendingRefresh) return pendingRefresh;
+  pendingRefresh = (async () => {
+    try {
+      const res = await fetch('/api/customer/auth/refresh', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (!res.ok) {
+        memoryAccessToken = null;
+        return false;
+      }
+      const parsed = (await res.json().catch(() => null)) as CustomerAuthResponse | null;
+      if (parsed?.accessToken) {
+        memoryAccessToken = parsed.accessToken;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      pendingRefresh = null;
+    }
+  })();
+  return pendingRefresh;
+}
+
+async function request<T>(path: string, method = 'GET', data?: unknown, allowRefresh = true): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (method !== 'GET') headers['Content-Type'] = 'application/json';
+  if (memoryAccessToken) headers.Authorization = `Bearer ${memoryAccessToken}`;
+
   const response = await fetch(`/api/customer${path}`, {
     method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000),
-    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+    headers,
     ...(method === 'GET' ? {} : { body: JSON.stringify(data ?? {}) })
   });
+
+  if (response.status === 401 && allowRefresh && !path.startsWith('/auth/')) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      return request<T>(path, method, data, false);
+    }
+  }
+
   let result: T & { error?: string; pesan?: string };
   try { result = await response.json(); } catch {
     throw new CustomerApiError(response.status, 'INVALID_RESPONSE', 'Jawaban server tidak valid. Coba lagi nanti.');
   }
   if (!response.ok) throw new CustomerApiError(response.status, result.error || 'REQUEST_FAILED', result.pesan || 'Permintaan belum berhasil.');
+  captureAccessToken(result);
   return result;
 }
 
 export const customerApi = {
-  status: () => request<CustomerPortalStatus>('/status'),
+  status: () => request<CustomerPortalStatus>('/status', 'GET', undefined, false),
   me: () => request<{ account: CustomerAccount }>('/auth/saya'),
+  refresh: () => request<CustomerAuthResponse>('/auth/refresh', 'POST', {}, false),
   register: (idToken: string, username: string, profile: CustomerProfileInput, privacyVersion: string) =>
-    request<{ account: CustomerAccount }>('/auth/daftar', 'POST', { idToken, username, ...profile, privacyAccepted: true, privacyVersion }),
-  checkUsername: (username: string) => request<{ available: boolean; pesan: string }>('/auth/cek-username', 'POST', { username }),
+    request<CustomerAuthResponse>('/auth/daftar', 'POST', { idToken, username, ...profile, privacyAccepted: true, privacyVersion }, false),
+  checkUsername: (username: string) => request<{ available: boolean; pesan: string }>('/auth/cek-username', 'POST', { username }, false),
   loginWithUsername: (username: string, password: string) =>
-    request<{ account: CustomerAccount }>('/auth/masuk', 'POST', { username, password }),
-  login: (idToken: string) => request<{ account: CustomerAccount }>('/auth/sesi', 'POST', { idToken }),
-  logout: (all = false) => request<{ ok: boolean }>(all ? '/auth/keluar-semua' : '/auth/keluar', 'POST'),
+    request<CustomerAuthResponse>('/auth/masuk', 'POST', { username, password }, false),
+  login: (idToken: string) => request<CustomerAuthResponse>('/auth/sesi', 'POST', { idToken }, false),
+  logout: async (all = false) => {
+    try {
+      return await request<{ ok: boolean }>(all ? '/auth/keluar-semua' : '/auth/keluar', 'POST', {}, false);
+    } finally {
+      clearCustomerAccessToken();
+    }
+  },
   updateProfile: (profile: CustomerProfileInput) => request<{ account: CustomerAccount }>('/profil', 'PATCH', profile),
   catalog: (query = '') => request<{ items: CustomerCatalogItem[]; categories: string[] }>(`/katalog${query}`),
   catalogDetail: (id: string) => request<{ item: CustomerCatalogItem }>(`/katalog/${encodeURIComponent(id)}`),

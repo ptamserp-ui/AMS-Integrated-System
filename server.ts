@@ -54,7 +54,8 @@ import { PostgresDataSyncStore } from './server/postgres/dataSyncStore';
 import { verifyEmployeeFirebaseToken } from './server/firebaseIdentity';
 import { createTrafficMonitor } from './server/trafficMonitor';
 import { createFirebaseCustomerIdentity } from './server/customerAuth';
-import { createCustomerRouter, requireCustomerOrigin, sessionToken as customerSessionToken } from './server/customerRoutes';
+import { createCustomerRouter, requireCustomerOrigin, resolveCustomerFromRequest } from './server/customerRoutes';
+import { resolveCustomerJwtSecret } from './server/customerJwt';
 import {
   DEFAULT_CUSTOMER_PRIVACY_VERSION,
   renderPrivacyPolicyHtml,
@@ -109,6 +110,7 @@ if (process.env.CUSTOMER_PORTAL_ENABLED && !['true', 'false'].includes(process.e
   throw new Error('CUSTOMER_PORTAL_ENABLED harus bernilai true atau false.');
 }
 const customerStore = process.env.CUSTOMER_PORTAL_ENABLED === 'true' ? new ServerCustomerStore(DATA_DIR) : null;
+const customerJwtSecret = resolveCustomerJwtSecret(DATA_DIR);
 const BERKAS_SNAPSHOT = path.join(DATA_DIR, 'website-published.json');
 const BERKAS_SNAPSHOT_STATIS = path.resolve(__dirname, 'public', 'website-published.json');
 const BERKAS_INDEKS = path.resolve(__dirname, 'index.html');
@@ -562,7 +564,7 @@ async function startServer() {
       throw error;
     }
 
-    const resolvedCustomer = customerStore?.resolve(customerSessionToken(req));
+    const resolvedCustomer = resolveCustomerFromRequest(req, customerStore, customerJwtSecret);
     if (resolvedCustomer) {
       pesanan = {
         ...pesanan,
@@ -1153,6 +1155,7 @@ async function startServer() {
   app.use('/api/customer', createCustomerRouter({
     store: customerStore, identity: customerIdentity, status: customerStatus,
     origin: customerStore ? process.env.APP_URL?.trim() : undefined,
+    jwtSecret: customerJwtSecret,
     catalog: bacaSnapshot,
     storeOrders: {
       listForCustomer: (customerId) => {

@@ -1,4 +1,5 @@
 import type { MetodePembayaranEcommerce, PesananEcommerceWebsite } from '../types';
+import { getCustomerAccessToken } from './customerPortal';
 
 export interface CommerceCartItem {
   productId: string;
@@ -198,12 +199,16 @@ export async function konfirmasiPembayaranToko(
 }
 
 export async function kirimCheckoutToko(payload: CheckoutTokoPayload): Promise<PesananEcommerceWebsite> {
+  const accessToken = getCustomerAccessToken();
   const response = await fetch('/api/store/checkout', {
     method: 'POST',
     credentials: 'same-origin',
     cache: 'no-store',
     signal: AbortSignal.timeout(20000),
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+    },
     body: JSON.stringify(payload)
   });
   const data = (await response.json().catch(() => null)) as { ok?: boolean; order?: PesananEcommerceWebsite; pesan?: string } | null;
