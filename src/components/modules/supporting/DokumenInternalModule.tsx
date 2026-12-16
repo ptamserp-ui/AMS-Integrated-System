@@ -120,6 +120,7 @@ const TONE_STATUS: Record<StatusDokumenInternal, Tone> = {
 
 interface AlkesSistemOption {
   id: string;
+  kodeSku?: string;
   namaProduk: string;
   tipeModel: string;
   nomorIzinEdar: string;
@@ -380,6 +381,8 @@ export default function DokumenInternalModule({
     );
     setDokumenAktifId(baru.id);
     setDrafTersinkron(baru);
+    setModePelangganQuotation('database');
+    setPelangganDipilihId(pelangganQuotationAwal.id);
     setSubPanel('form');
     setPesanStatus({
       ok: true,
@@ -415,12 +418,13 @@ export default function DokumenInternalModule({
     const stokList = db.getStokGudang();
     const izinList = db.getIzinEdar();
     const skemaHargaList = db.getSkemaHarga();
+    const produkKatalogLangsung = db.getProdukKatalog();
     const katalogProduk = gabungkanKatalogProduk({
       izinEdar: izinList,
       stok: stokList,
       pengetahuanProduk: db.getPengetahuanProduk(),
       skemaHarga: skemaHargaList,
-      produkKatalog: db.getProdukKatalog()
+      produkKatalog: produkKatalogLangsung
     });
 
     const cariHargaReferensi = (nama: string, hargaTayang?: string): number => {
@@ -431,7 +435,8 @@ export default function DokumenInternalModule({
     };
 
     if (draf.jenisDokumen === 'quotation') {
-      return katalogProduk.map((k) => ({
+      const sumberKatalog = produkKatalogLangsung.length > 0 ? produkKatalogLangsung : katalogProduk;
+      return sumberKatalog.map((k) => ({
         id: `cat-${k.id}`,
         kodeSku: k.kodeSKU,
         namaProduk: k.nama,
@@ -511,7 +516,7 @@ export default function DokumenInternalModule({
     const q = cariAlkes.trim().toLowerCase();
     if (!q) return opsiAlkesSistem;
     return opsiAlkesSistem.filter((a) =>
-      `${a.namaProduk} ${a.tipeModel} ${a.nomorIzinEdar} ${a.nomorBatch}`.toLowerCase().includes(q)
+      `${a.kodeSku ?? ''} ${a.namaProduk} ${a.tipeModel} ${a.nomorIzinEdar} ${a.nomorBatch}`.toLowerCase().includes(q)
     );
   }, [opsiAlkesSistem, cariAlkes]);
 
@@ -546,8 +551,9 @@ export default function DokumenInternalModule({
   const adalahPoUmum = draf.jenisDokumen === 'purchase_order_umum';
   const adalahQuotation = draf.jenisDokumen === 'quotation';
   const tanpaTahapReview =
-    draf.alurPersetujuan.length === 1 &&
-    (adalahQuotation || !draf.alurPersetujuan[0]?.labelTahap?.toLowerCase().includes('review'));
+    adalahQuotation &&
+    (draf.alurPersetujuan.length <= 1 ||
+      (draf.status !== 'Reviewed' && !draf.alurPersetujuan[0]?.disetujuiOleh));
   const detailHargaPoUmum = useMemo(
     () => (adalahPoUmum ? ambilDetailHargaPoUmum(draf) : []),
     [adalahPoUmum, draf]
@@ -576,6 +582,7 @@ export default function DokumenInternalModule({
   const pilihDokumen = (doc: DokumenInternal) => {
     setDokumenAktifId(doc.id);
     setDrafTersinkron(doc);
+    setPelangganDipilihId('');
     setPesanStatus(null);
   };
 
@@ -590,6 +597,7 @@ export default function DokumenInternalModule({
     simpanDaftarKeServer(terbaru, `Inisialisasi Draft ${baru.kodeFormIso}`, baru.nomorDokumen);
     setDokumenAktifId(baru.id);
     setDrafTersinkron(baru);
+    setPelangganDipilihId('');
     setModalBuatTerbuka(false);
     setSubPanel('form');
     setPesanStatus({ ok: true, teks: `Draft baru ${baru.nomorDokumen} berhasil dibuat.` });
@@ -1474,11 +1482,13 @@ export default function DokumenInternalModule({
                             perbaruiDrafEdit((prev) => ({
                               ...prev,
                               pihakTerkait: {
-                                ...prev.pihakTerkait,
                                 instansi: p.namaInstalasi,
-                                namaPihak: p.penanggungJawabPengadaan || prev.pihakTerkait.namaPihak || 'Pejabat Pengadaan / PPK',
-                                jabatan: prev.pihakTerkait.jabatan || 'Pejabat Pengadaan / PPK',
-                                alamat: `${p.provinsi} (${p.rayonDistribusi})`
+                                namaPihak: p.penanggungJawabPengadaan || 'Pejabat Pengadaan / PPK',
+                                jabatan: 'Pejabat Pengadaan / PPK',
+                                kontak: '',
+                                alamat: [p.alamat1, p.alamat2, p.provinsi ? `${p.provinsi} (${p.rayonDistribusi})` : '']
+                                  .filter(Boolean)
+                                  .join(', ')
                               }
                             }));
                           }}
@@ -1492,9 +1502,23 @@ export default function DokumenInternalModule({
                           ))}
                         </select>
                       ) : (
-                        <p className="text-2xs text-slate-500">
-                          Database pelanggan kosong. Gunakan mode <strong>Input Manual</strong> di kanan atas untuk mengisi penerima secara langsung.
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-2xs text-slate-500">
+                            Database pelanggan kosong. Gunakan <strong>Input Manual</strong> untuk mengisi penerima secara langsung.
+                          </p>
+                          {aksiWorkflow.dapatEditKonten && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModePelangganQuotation('manual');
+                                setPelangganDipilihId('');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-2xs font-semibold hover:bg-slate-800 cursor-pointer shrink-0"
+                            >
+                              Ganti ke Input Manual
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}
@@ -2745,7 +2769,10 @@ export default function DokumenInternalModule({
                       <p className="text-[8.5px] text-slate-500">{formatTanggal(draf.tanggalDokumen)}</p>
                     </div>
                   </div>
-                  {draf.alurPersetujuan.map((l, idx) => (
+                  {(tanpaTahapReview && draf.alurPersetujuan.length > 0
+                    ? [draf.alurPersetujuan[draf.alurPersetujuan.length - 1]]
+                    : draf.alurPersetujuan
+                  ).map((l, idx) => (
                     <div key={l.urutan} className="flex flex-col justify-between">
                       <div>
                         <p className="font-bold text-slate-600">

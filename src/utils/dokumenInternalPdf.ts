@@ -743,8 +743,9 @@ export async function unduhDokumenInternalPdfA4(
   const langkah1 = dokumen.alurPersetujuan[0];
   const langkah2 = dokumen.alurPersetujuan[dokumen.alurPersetujuan.length - 1];
   const tanpaTahapReview =
-    dokumen.alurPersetujuan.length === 1 &&
-    (dokumen.jenisDokumen === 'quotation' || !dokumen.alurPersetujuan[0]?.labelTahap?.toLowerCase().includes('review'));
+    dokumen.jenisDokumen === 'quotation' &&
+    (dokumen.alurPersetujuan.length <= 1 ||
+      (dokumen.status !== 'Reviewed' && !dokumen.alurPersetujuan[0]?.disetujuiOleh));
 
   const sigColumns = tanpaTahapReview
     ? [

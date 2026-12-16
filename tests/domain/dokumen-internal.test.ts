@@ -610,5 +610,47 @@ describe('Modul Dokumen Internal CDAKB — Skema, Penomoran, RBAC & Workflow', (
     expect(approved.dokumen.alurPersetujuan[0].status).toBe('Disetujui');
     expect(approved.dokumen.riwayatRevisi[0].statusSebelum).toBe('Submitted');
   });
+
+  it('menangani Quotation lama dengan 2 tahap alurPersetujuan pada status Submitted agar langsung Approve tanpa Ditinjau', () => {
+    const draftQt = buatDokumenInternalBaru({
+      jenis: 'quotation',
+      daftarAda: [],
+      namaPembuat: 'Staf Sales',
+      peranPembuat: 'sales_medrep',
+      tanggalIso: '2026-12-16'
+    });
+    const quotationLamaSubmitted = {
+      ...draftQt,
+      status: 'Submitted' as const,
+      alurPersetujuan: [
+        {
+          urutan: 1,
+          labelTahap: 'Review Kepatuhan NIE & Skema Harga oleh Manager / PJT',
+          peranWajib: ['manager' as const, 'pjt' as const],
+          status: 'Menunggu' as const
+        },
+        {
+          urutan: 2,
+          labelTahap: 'Pengesahan Resmi Quotation oleh Manager / Direktur / PJT',
+          peranWajib: ['manager' as const, 'direktur' as const, 'pjt' as const],
+          status: 'Menunggu' as const
+        }
+      ]
+    };
+
+    const evaluasi = evaluasiAksiWorkflow(quotationLamaSubmitted, 'pjt');
+    expect(evaluasi.dapatReview).toBe(false);
+    expect(evaluasi.dapatApprove).toBe(true);
+
+    const approved = jalankanTransisiWorkflow(quotationLamaSubmitted, 'approve', {
+      nama: 'apt. Dewi PJT',
+      role: 'pjt'
+    });
+    expect(approved.ok).toBe(true);
+    if (!approved.ok) return;
+    expect(approved.dokumen.status).toBe('Approved');
+    expect(approved.dokumen.alurPersetujuan).toHaveLength(1);
+    expect(approved.dokumen.alurPersetujuan[0].status).toBe('Disetujui');
+  });
 });
 

@@ -986,8 +986,9 @@ export function evaluasiAksiWorkflow(
 
   if (doc.status === 'Submitted') {
     const tanpaReview =
-      doc.alurPersetujuan.length === 1 &&
-      (doc.jenisDokumen === 'quotation' || !langkahReview?.labelTahap?.toLowerCase().includes('review'));
+      doc.jenisDokumen === 'quotation' &&
+      (doc.alurPersetujuan.length <= 1 ||
+        !langkahReview?.disetujuiOleh);
     if (tanpaReview) {
       return {
         dapatEditKonten: false,
@@ -1229,20 +1230,39 @@ export function jalankanTransisiWorkflow(
       waktu: nowIso,
       aktor: aktor.nama
     });
-    const alur = doc.alurPersetujuan.map((l, idx) =>
-      idx === doc.alurPersetujuan.length - 1
-        ? {
-            ...l,
-            status: 'Disetujui' as const,
-            disetujuiOleh: aktor.nama,
-            peranAktual: aktor.role,
-            tingkatAktual: tingkat,
-            waktu: nowIso,
-            catatan: catatan.trim() || 'Disetujui resmi dengan tanda tangan digital QR.',
-            hashTandaTangan: sigFinal
-          }
-        : l
-    );
+    const langkahAkhir = doc.alurPersetujuan[doc.alurPersetujuan.length - 1];
+    const alur =
+      doc.jenisDokumen === 'quotation' &&
+      doc.status !== 'Reviewed' &&
+      !doc.alurPersetujuan[0]?.disetujuiOleh &&
+      langkahAkhir
+        ? [
+            {
+              ...langkahAkhir,
+              urutan: 1,
+              status: 'Disetujui' as const,
+              disetujuiOleh: aktor.nama,
+              peranAktual: aktor.role,
+              tingkatAktual: tingkat,
+              waktu: nowIso,
+              catatan: catatan.trim() || 'Disetujui resmi dengan tanda tangan digital QR.',
+              hashTandaTangan: sigFinal
+            }
+          ]
+        : doc.alurPersetujuan.map((l, idx) =>
+            idx === doc.alurPersetujuan.length - 1
+              ? {
+                  ...l,
+                  status: 'Disetujui' as const,
+                  disetujuiOleh: aktor.nama,
+                  peranAktual: aktor.role,
+                  tingkatAktual: tingkat,
+                  waktu: nowIso,
+                  catatan: catatan.trim() || 'Disetujui resmi dengan tanda tangan digital QR.',
+                  hashTandaTangan: sigFinal
+                }
+              : l
+          );
     const revisi: RevisiDokumenInternal = {
       revisiKe: doc.revisiKe,
       waktu: nowIso,
