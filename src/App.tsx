@@ -553,10 +553,6 @@ function Dasbor({
             <ShieldCheck className="w-4 h-4 text-blue-600" />
             <span>© 2026 PT Anugrahmitra Selaras (AMS) • Sistem Terintegrasi CDAKB & ISO 13485</span>
           </div>
-          <div className="font-semibold text-slate-600 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />
-            coded by Langgo Bramandityo
-          </div>
         </div>
       </footer>
 
