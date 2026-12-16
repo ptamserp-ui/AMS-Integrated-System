@@ -738,35 +738,55 @@ export async function unduhDokumenInternalPdfA4(
     align: 'center'
   });
 
-  // 3 Kolom tanda tangan berjenjang di kiri QR
+  // Kolom tanda tangan berjenjang di kiri QR (2 kolom untuk Dibuat - Disetujui, 3 kolom jika ada Ditinjau)
   const sigAreaW = contentW - qrSize - 12;
-  const sigColW = sigAreaW / 3;
   const langkah1 = dokumen.alurPersetujuan[0];
   const langkah2 = dokumen.alurPersetujuan[dokumen.alurPersetujuan.length - 1];
+  const tanpaTahapReview =
+    dokumen.alurPersetujuan.length === 1 &&
+    (dokumen.jenisDokumen === 'quotation' || !dokumen.alurPersetujuan[0]?.labelTahap?.toLowerCase().includes('review'));
 
-  const sigColumns = [
-    {
-      title: '1. Dibuat Oleh (Staff)',
-      name: dokumen.dibuatOleh,
-      status: 'Diajukan',
-      date: formatTanggalId(dokumen.tanggalDokumen),
-      hash: dokumen.tandaTanganDigital.kodeVerifikasi
-    },
-    {
-      title: '2. Ditinjau (Reviewed)',
-      name: langkah1?.disetujuiOleh || 'Menunggu Peninjauan',
-      status: langkah1?.status || 'Menunggu',
-      date: langkah1?.waktu ? formatTanggalId(langkah1.waktu) : '-',
-      hash: langkah1?.hashTandaTangan || '-'
-    },
-    {
-      title: '3. Disetujui (Approved)',
-      name: langkah2?.disetujuiOleh || 'Menunggu Pengesahan',
-      status: langkah2?.status || 'Menunggu',
-      date: langkah2?.waktu ? formatTanggalId(langkah2.waktu) : '-',
-      hash: langkah2?.hashTandaTangan || '-'
-    }
-  ];
+  const sigColumns = tanpaTahapReview
+    ? [
+        {
+          title: '1. Dibuat Oleh (Staff)',
+          name: dokumen.dibuatOleh,
+          status: 'Diajukan',
+          date: formatTanggalId(dokumen.tanggalDokumen),
+          hash: dokumen.tandaTanganDigital.kodeVerifikasi
+        },
+        {
+          title: '2. Disetujui (Approved)',
+          name: langkah2?.disetujuiOleh || 'Menunggu Pengesahan',
+          status: langkah2?.status || 'Menunggu',
+          date: langkah2?.waktu ? formatTanggalId(langkah2.waktu) : '-',
+          hash: langkah2?.hashTandaTangan || '-'
+        }
+      ]
+    : [
+        {
+          title: '1. Dibuat Oleh (Staff)',
+          name: dokumen.dibuatOleh,
+          status: 'Diajukan',
+          date: formatTanggalId(dokumen.tanggalDokumen),
+          hash: dokumen.tandaTanganDigital.kodeVerifikasi
+        },
+        {
+          title: '2. Ditinjau (Reviewed)',
+          name: langkah1?.disetujuiOleh || 'Menunggu Peninjauan',
+          status: langkah1?.status || 'Menunggu',
+          date: langkah1?.waktu ? formatTanggalId(langkah1.waktu) : '-',
+          hash: langkah1?.hashTandaTangan || '-'
+        },
+        {
+          title: '3. Disetujui (Approved)',
+          name: langkah2?.disetujuiOleh || 'Menunggu Pengesahan',
+          status: langkah2?.status || 'Menunggu',
+          date: langkah2?.waktu ? formatTanggalId(langkah2.waktu) : '-',
+          hash: langkah2?.hashTandaTangan || '-'
+        }
+      ];
+  const sigColW = sigAreaW / sigColumns.length;
 
   sigColumns.forEach((col, i) => {
     const sx = marginX + 3.5 + i * sigColW;

@@ -56,7 +56,12 @@ describe('Modul Dokumen Internal CDAKB — Skema, Penomoran, RBAC & Workflow', (
       } else {
         expect(skema.fields.length).toBeGreaterThanOrEqual(1);
       }
-      expect(skema.tahapPersetujuan).toHaveLength(2);
+      if (item.jenis === 'quotation') {
+        expect(skema.tahapPersetujuan).toHaveLength(1);
+        expect(skema.tahapPersetujuan[0].targetStatusSetelahAksi).toBe('Approved');
+      } else {
+        expect(skema.tahapPersetujuan).toHaveLength(2);
+      }
     }
   });
 
@@ -543,6 +548,67 @@ describe('Modul Dokumen Internal CDAKB — Skema, Penomoran, RBAC & Workflow', (
       peranPembuat: 'purchasing'
     });
     expect(hasil.detailHargaPoUmum?.[0]).toMatchObject({ detail: 'Laptop — 2 Unit', harga: 1800 });
+  });
+
+  it('menjalankan Quotation hanya dengan alur Dibuat - Disetujui (tanpa Ditinjau) serta mendukung item manual tanpa NIE', () => {
+    const draftQt = buatDokumenInternalBaru({
+      jenis: 'quotation',
+      daftarAda: [],
+      namaPembuat: 'Staf Sales',
+      peranPembuat: 'sales_medrep',
+      tanggalIso: '2026-12-16'
+    });
+    expect(draftQt.alurPersetujuan).toHaveLength(1);
+
+    const withManualItem = {
+      ...draftQt,
+      pihakTerkait: {
+        ...draftQt.pihakTerkait,
+        instansi: 'Klinik Mitra Manual',
+        namaPihak: 'dr. Andi'
+      },
+      dataDinamis: {
+        ...draftQt.dataDinamis,
+        berlakuHingga: '2026-12-31'
+      },
+      items: [
+        {
+          id: 'manual-1',
+          namaProduk: 'Jasa Kalibrasi & Instalasi Alat',
+          tipeModel: '',
+          nomorIzinEdar: '',
+          nomorBatch: '',
+          expiredDate: '',
+          qty: 1,
+          satuan: 'Paket',
+          hargaSatuan: 2500000,
+          diskonPersen: 0
+        }
+      ]
+    };
+
+    const submitted = jalankanTransisiWorkflow(withManualItem, 'submit', {
+      nama: 'Staf Sales',
+      role: 'sales_medrep'
+    });
+    expect(submitted.ok).toBe(true);
+    if (!submitted.ok) return;
+
+    // Dari Submitted langsung bisa Approve (tanpa Reviewed)
+    const evalManager = evaluasiAksiWorkflow(submitted.dokumen, 'pjt');
+    expect(evalManager.dapatReview).toBe(false);
+    expect(evalManager.dapatApprove).toBe(true);
+
+    const approved = jalankanTransisiWorkflow(submitted.dokumen, 'approve', {
+      nama: 'apt. Dewi PJT',
+      role: 'pjt'
+    });
+    expect(approved.ok).toBe(true);
+    if (!approved.ok) return;
+    expect(approved.dokumen.status).toBe('Approved');
+    expect(approved.dokumen.alurPersetujuan).toHaveLength(1);
+    expect(approved.dokumen.alurPersetujuan[0].status).toBe('Disetujui');
+    expect(approved.dokumen.riwayatRevisi[0].statusSebelum).toBe('Submitted');
   });
 });
 

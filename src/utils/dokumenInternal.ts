@@ -287,12 +287,6 @@ export const SKEMA_DOKUMEN_INTERNAL: SkemaJenisDokumen[] = [
     tahapPersetujuan: [
       {
         urutan: 1,
-        labelTahap: 'Review Kepatuhan NIE & Skema Harga oleh Manager / PJT',
-        peranWajib: ['manager', 'pjt'],
-        targetStatusSetelahAksi: 'Reviewed'
-      },
-      {
-        urutan: 2,
         labelTahap: 'Pengesahan Resmi Quotation oleh Manager / Direktur / PJT',
         peranWajib: ['manager', 'direktur', 'pjt'],
         targetStatusSetelahAksi: 'Approved'
@@ -991,6 +985,22 @@ export function evaluasiAksiWorkflow(
   }
 
   if (doc.status === 'Submitted') {
+    const tanpaReview =
+      doc.alurPersetujuan.length === 1 &&
+      (doc.jenisDokumen === 'quotation' || !langkahReview?.labelTahap?.toLowerCase().includes('review'));
+    if (tanpaReview) {
+      return {
+        dapatEditKonten: false,
+        dapatSubmit: false,
+        dapatReview: false,
+        dapatApprove: hak.bisaApproveFinal && bolehTahap(langkahApprove),
+        dapatReject: hak.bisaReject && bolehTahap(langkahApprove),
+        dapatRevisi: false,
+        dapatClose: false,
+        tahapAktif: langkahApprove,
+        alasanTerkunci: 'Dokumen telah diajukan dan menunggu pengesahan akhir (Disetujui).'
+      };
+    }
     return {
       dapatEditKonten: false,
       dapatSubmit: false,
@@ -1065,17 +1075,16 @@ export function validasiSebelumSubmit(doc: DokumenInternal): string | null {
     }
   }
   if (skema.wajibTraceabilityAlkes && doc.items.length > 0) {
-    const perluBatchWajib = doc.jenisDokumen !== 'quotation';
+    const adalahQuotation = doc.jenisDokumen === 'quotation';
     const invalid = doc.items.find(
       (item) =>
         !item.namaProduk.trim() ||
-        !item.nomorIzinEdar.trim() ||
-        (perluBatchWajib && !item.nomorBatch.trim())
+        (!adalahQuotation && (!item.nomorIzinEdar.trim() || !item.nomorBatch.trim()))
     );
     if (invalid) {
-      return perluBatchWajib
+      return !adalahQuotation
         ? `Ketertelusuran CDAKB wajib diisi lengkap (Nama Alkes, NIE AKL/AKD, dan Nomor Batch) pada item "${invalid.namaProduk || 'tanpa nama'}".`
-        : `Nama Alkes dan Nomor Izin Edar (NIE AKL/AKD) wajib diisi pada item "${invalid.namaProduk || 'tanpa nama'}".`;
+        : `Nama Produk wajib diisi pada item "${invalid.namaProduk || 'tanpa nama'}".`;
     }
   }
   return null;
@@ -1210,7 +1219,7 @@ export function jalankanTransisiWorkflow(
 
   if (aksi === 'approve') {
     if (!evaluasi.dapatApprove) {
-      return hasilError('Hanya pejabat berwenang (PJT / Manager / Direktur sesuai matriks) yang dapat menyetujui dokumen berstatus Reviewed.');
+      return hasilError('Hanya pejabat berwenang (PJT / Manager / Direktur sesuai matriks) yang dapat menyetujui dokumen ini.');
     }
     const sigFinal = buatRingkasanHashDokumen({
       nomorDokumen: doc.nomorDokumen,
@@ -1240,7 +1249,7 @@ export function jalankanTransisiWorkflow(
       oleh: aktor.nama,
       peran: aktor.role,
       aksi: 'Disetujui',
-      statusSebelum: 'Reviewed',
+      statusSebelum: doc.status,
       statusSesudah: 'Approved',
       catatan: catatan.trim() || 'Persetujuan akhir & tanda tangan digital QR diterbitkan.'
     };
@@ -1766,18 +1775,6 @@ export function buatContohDokumenInternalAwal(): DokumenInternal[] {
     alurPersetujuan: [
       {
         urutan: 1,
-        labelTahap: 'Review Kepatuhan NIE & Skema Harga oleh Manager / PJT',
-        peranWajib: ['manager', 'pjt'],
-        status: 'Disetujui',
-        disetujuiOleh: 'Farhan Maulana - Sales e-Katalog',
-        peranAktual: 'sales_manager',
-        tingkatAktual: 'manager',
-        waktu: now.toISOString(),
-        catatan: 'Harga sesuai pagu e-Katalog LKPP & margin komersial terjaga.',
-        hashTandaTangan: 'AMS-55D21A0E-9910F8B2'
-      },
-      {
-        urutan: 2,
         labelTahap: 'Pengesahan Resmi Quotation oleh Manager / Direktur / PJT',
         peranWajib: ['manager', 'direktur', 'pjt'],
         status: 'Disetujui',
@@ -1796,7 +1793,7 @@ export function buatContohDokumenInternalAwal(): DokumenInternal[] {
         oleh: 'apt. Dewi Kartika - PJT Alkes',
         peran: 'pjt',
         aksi: 'Disetujui',
-        statusSebelum: 'Reviewed',
+        statusSebelum: 'Submitted',
         statusSesudah: 'Approved',
         catatan: 'Penawaran resmi disahkan dengan tanda tangan QR.'
       }

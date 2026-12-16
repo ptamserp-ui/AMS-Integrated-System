@@ -301,8 +301,11 @@ export default function DokumenInternalModule({
   const [sedangUnggahLogo, setSedangUnggahLogo] = useState(false);
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string>('');
 
-  // Modals
+  // Modals & Mode Pengaturan Quotation
   const [modalBuatTerbuka, setModalBuatTerbuka] = useState(false);
+  const [modePelangganQuotation, setModePelangganQuotation] = useState<'database' | 'manual'>('database');
+  const [pelangganDipilihId, setPelangganDipilihId] = useState<string>('');
+  const [modeProdukQuotation, setModeProdukQuotation] = useState<'katalog' | 'manual'>('katalog');
   const [kategoriPilihBaru, setKategoriPilihBaru] = useState<KategoriDokumenInternal>('komersial_penawaran');
   const [modalAlkesTerbuka, setModalAlkesTerbuka] = useState(false);
   const [cariAlkes, setCariAlkes] = useState('');
@@ -427,6 +430,24 @@ export default function DokumenInternalModule({
       return cocok?.hargaDasar || parseHargaNumerik(hargaTayang) || 0;
     };
 
+    if (draf.jenisDokumen === 'quotation') {
+      return katalogProduk.map((k) => ({
+        id: `cat-${k.id}`,
+        kodeSku: k.kodeSKU,
+        namaProduk: k.nama,
+        tipeModel: k.tipeModel || '-',
+        nomorIzinEdar: k.nomorIzinEdar || '-',
+        nomorBatch: 'Alokasi FEFO saat DO',
+        expiredDate: '-',
+        satuan: k.satuan || 'Unit',
+        suhuPenyimpanan: k.zonaSuhu || '15–25°C',
+        stokTersedia: k.stokTersedia ?? 0,
+        hargaReferensi: cariHargaReferensi(k.nama, k.hargaTayang),
+        spesifikasi: k.spesifikasi || '',
+        sumberLabel: 'Product Catalog'
+      }));
+    }
+
     const hasil: AlkesSistemOption[] = stokList.map((s) => {
       const katCocok = katalogProduk.find(
         (k) => k.nama.trim().toLowerCase() === s.namaAlkes.trim().toLowerCase()
@@ -454,7 +475,7 @@ export default function DokumenInternalModule({
           namaProduk: k.nama,
           tipeModel: k.tipeModel || '-',
           nomorIzinEdar: k.nomorIzinEdar || 'Dalam Verifikasi',
-          nomorBatch: draf.jenisDokumen === 'quotation' ? 'Alokasi FEFO saat DO' : `BCH-${k.tipeModel || 'NEW'}`,
+          nomorBatch: `BCH-${k.tipeModel || 'NEW'}`,
           expiredDate: '-',
           satuan: k.satuan || 'Unit',
           suhuPenyimpanan: '15–25°C',
@@ -523,6 +544,10 @@ export default function DokumenInternalModule({
 
   const skemaAktif = useMemo(() => ambilSkemaDokumen(draf.jenisDokumen), [draf.jenisDokumen]);
   const adalahPoUmum = draf.jenisDokumen === 'purchase_order_umum';
+  const adalahQuotation = draf.jenisDokumen === 'quotation';
+  const tanpaTahapReview =
+    draf.alurPersetujuan.length === 1 &&
+    (adalahQuotation || !draf.alurPersetujuan[0]?.labelTahap?.toLowerCase().includes('review'));
   const detailHargaPoUmum = useMemo(
     () => (adalahPoUmum ? ambilDetailHargaPoUmum(draf) : []),
     [adalahPoUmum, draf]
@@ -827,7 +852,7 @@ export default function DokumenInternalModule({
       id: `item-${crypto.randomUUID().slice(0, 8)}`,
       namaProduk: '',
       tipeModel: '',
-      nomorIzinEdar: adalahPoUmum ? '' : 'KEMENKES RI AKL ',
+      nomorIzinEdar: adalahPoUmum || adalahQuotation ? '' : 'KEMENKES RI AKL ',
       nomorBatch: '',
       expiredDate: '',
       nomorSerial: '',
@@ -836,8 +861,8 @@ export default function DokumenInternalModule({
       hargaSatuan: 0,
       diskonPersen: 0,
       spesifikasi: '',
-      suhuPenyimpanan: adalahPoUmum ? '' : '15–25°C',
-      kondisiFisik: adalahPoUmum ? '' : 'Baik'
+      suhuPenyimpanan: adalahPoUmum || adalahQuotation ? '' : '15–25°C',
+      kondisiFisik: adalahPoUmum || adalahQuotation ? '' : 'Baik'
     };
     perbaruiDrafEdit((prev) => ({ ...prev, items: [...prev.items, baru] }));
   };
@@ -1164,9 +1189,12 @@ export default function DokumenInternalModule({
             </div>
             {/* Stepper Status */}
             <div className="flex flex-wrap items-center gap-1.5 text-2xs">
-              {(['Draft', 'Submitted', 'Reviewed', 'Approved', 'Closed'] as StatusDokumenInternal[]).map((st, i) => {
+              {(tanpaTahapReview
+                ? (['Draft', 'Submitted', 'Approved', 'Closed'] as StatusDokumenInternal[])
+                : (['Draft', 'Submitted', 'Reviewed', 'Approved', 'Closed'] as StatusDokumenInternal[])
+              ).map((st, i, arr) => {
                 const aktif = draf.status === st;
-                const ditolak = draf.status === 'Rejected' && st === 'Reviewed';
+                const ditolak = draf.status === 'Rejected' && st === (tanpaTahapReview ? 'Approved' : 'Reviewed');
                 return (
                   <div key={st} className="flex items-center gap-1.5">
                     <span
@@ -1180,7 +1208,7 @@ export default function DokumenInternalModule({
                     >
                       {ditolak ? 'Rejected' : st}
                     </span>
-                    {i < 4 && <span className="text-slate-300">→</span>}
+                    {i < arr.length - 1 && <span className="text-slate-300">→</span>}
                   </div>
                 );
               })}
@@ -1369,35 +1397,107 @@ export default function DokumenInternalModule({
                 <div className="pt-3 border-t border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-xs font-bold text-slate-800">{skemaAktif.labelPihakTerkait}</h4>
-                    {!adalahPoUmum && pelangganList.length > 0 && (
-                      <select
-                        value=""
-                        disabled={!aksiWorkflow.dapatEditKonten}
-                        onChange={(e) => {
-                          const p = pelangganList.find((x) => x.id === e.target.value);
-                          if (!p) return;
-                          perbaruiDrafEdit((prev) => ({
-                            ...prev,
-                            pihakTerkait: {
-                              ...prev.pihakTerkait,
-                              instansi: p.namaInstalasi,
-                              namaPihak: p.penanggungJawabPengadaan || prev.pihakTerkait.namaPihak || 'Pejabat Pengadaan / PPK',
-                              jabatan: prev.pihakTerkait.jabatan || 'Pejabat Pengadaan / PPK',
-                              alamat: `${p.provinsi} (${p.rayonDistribusi})`
-                            }
-                          }));
-                        }}
-                        className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-2xs text-slate-700 disabled:bg-slate-50"
-                      >
-                        <option value="">Isi cepat dari Pelanggan B2B / Fasyankes…</option>
-                        {pelangganList.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.namaInstalasi} — {p.provinsi}
-                          </option>
-                        ))}
-                      </select>
+                    {adalahQuotation ? (
+                      <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-2xs font-semibold">
+                        <button
+                          type="button"
+                          disabled={!aksiWorkflow.dapatEditKonten}
+                          onClick={() => setModePelangganQuotation('database')}
+                          className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                            modePelangganQuotation === 'database'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Database Pelanggan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!aksiWorkflow.dapatEditKonten}
+                          onClick={() => {
+                            setModePelangganQuotation('manual');
+                            setPelangganDipilihId('');
+                          }}
+                          className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                            modePelangganQuotation === 'manual'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Input Manual
+                        </button>
+                      </div>
+                    ) : (
+                      !adalahPoUmum && pelangganList.length > 0 && (
+                        <select
+                          value=""
+                          disabled={!aksiWorkflow.dapatEditKonten}
+                          onChange={(e) => {
+                            const p = pelangganList.find((x) => x.id === e.target.value);
+                            if (!p) return;
+                            perbaruiDrafEdit((prev) => ({
+                              ...prev,
+                              pihakTerkait: {
+                                ...prev.pihakTerkait,
+                                instansi: p.namaInstalasi,
+                                namaPihak: p.penanggungJawabPengadaan || prev.pihakTerkait.namaPihak || 'Pejabat Pengadaan / PPK',
+                                jabatan: prev.pihakTerkait.jabatan || 'Pejabat Pengadaan / PPK',
+                                alamat: `${p.provinsi} (${p.rayonDistribusi})`
+                              }
+                            }));
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-2xs text-slate-700 disabled:bg-slate-50"
+                        >
+                          <option value="">Isi cepat dari Pelanggan B2B / Fasyankes…</option>
+                          {pelangganList.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.namaInstalasi} — {p.provinsi}
+                            </option>
+                          ))}
+                        </select>
+                      )
                     )}
                   </div>
+
+                  {adalahQuotation && modePelangganQuotation === 'database' && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
+                      <label className={labelClass}>Pilih Pelanggan dari Database Pelanggan</label>
+                      {pelangganList.length > 0 ? (
+                        <select
+                          value={pelangganDipilihId}
+                          disabled={!aksiWorkflow.dapatEditKonten}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            setPelangganDipilihId(id);
+                            const p = pelangganList.find((x) => x.id === id);
+                            if (!p) return;
+                            perbaruiDrafEdit((prev) => ({
+                              ...prev,
+                              pihakTerkait: {
+                                ...prev.pihakTerkait,
+                                instansi: p.namaInstalasi,
+                                namaPihak: p.penanggungJawabPengadaan || prev.pihakTerkait.namaPihak || 'Pejabat Pengadaan / PPK',
+                                jabatan: prev.pihakTerkait.jabatan || 'Pejabat Pengadaan / PPK',
+                                alamat: `${p.provinsi} (${p.rayonDistribusi})`
+                              }
+                            }));
+                          }}
+                          className={`${inputClass} bg-white`}
+                        >
+                          <option value="">-- Pilih Pelanggan B2B / Fasyankes --</option>
+                          {pelangganList.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.namaInstalasi} ({p.kodePelanggan} • {p.provinsi})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-2xs text-slate-500">
+                          Database pelanggan kosong. Gunakan mode <strong>Input Manual</strong> di kanan atas untuk mengisi penerima secara langsung.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className={labelClass}>
@@ -1606,29 +1706,79 @@ export default function DokumenInternalModule({
               }
               aksi={
                 aksiWorkflow.dapatEditKonten && (
-                  <div className="flex flex-wrap gap-2">
-                    {!adalahPoUmum && (
-                      <button
-                        type="button"
-                        onClick={() => setModalAlkesTerbuka(true)}
-                        className={tombolPrimer}
-                      >
-                        <PackagePlus className="w-3.5 h-3.5" />
-                        Pilih dari Stok/NIE
-                      </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {adalahQuotation ? (
+                      <>
+                        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-2xs font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setModeProdukQuotation('katalog')}
+                            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                              modeProdukQuotation === 'katalog'
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Product Catalog
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setModeProdukQuotation('manual')}
+                            className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                              modeProdukQuotation === 'manual'
+                                ? 'bg-white text-slate-900 shadow-2xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Input Manual
+                          </button>
+                        </div>
+                        {modeProdukQuotation === 'katalog' ? (
+                          <button
+                            type="button"
+                            onClick={() => setModalAlkesTerbuka(true)}
+                            className={tombolPrimer}
+                          >
+                            <PackagePlus className="w-3.5 h-3.5" />
+                            Pilih dari Product Catalog
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={tambahItemKosong}
+                            className={tombolPrimer}
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Tambah Produk Manual
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {!adalahPoUmum && (
+                          <button
+                            type="button"
+                            onClick={() => setModalAlkesTerbuka(true)}
+                            className={tombolPrimer}
+                          >
+                            <PackagePlus className="w-3.5 h-3.5" />
+                            Pilih dari Stok/NIE
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={tambahItemKosong}
+                          className={
+                            adalahPoUmum
+                              ? tombolPrimer
+                              : `${tombolSekunder} inline-flex items-center gap-1 font-semibold`
+                          }
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Baris Manual
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={tambahItemKosong}
-                      className={
-                        adalahPoUmum
-                          ? tombolPrimer
-                          : `${tombolSekunder} inline-flex items-center gap-1 font-semibold`
-                      }
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Baris Manual
-                    </button>
                   </div>
                 )
               }
@@ -2584,7 +2734,7 @@ export default function DokumenInternalModule({
 
               {/* BLOK TANDA TANGAN MULTI-LEVEL & QR CODE */}
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col sm:flex-row items-stretch justify-between gap-4">
-                <div className="grid grid-cols-3 gap-3 flex-1 text-[9.5px]">
+                <div className={`grid ${tanpaTahapReview ? 'grid-cols-2' : 'grid-cols-3'} gap-3 flex-1 text-[9.5px]`}>
                   <div className="flex flex-col justify-between">
                     <div>
                       <p className="font-bold text-slate-600">1. Dibuat Oleh</p>
@@ -2599,7 +2749,7 @@ export default function DokumenInternalModule({
                     <div key={l.urutan} className="flex flex-col justify-between">
                       <div>
                         <p className="font-bold text-slate-600">
-                          {idx + 2}. {idx === 0 ? 'Ditinjau' : 'Disetujui'}
+                          {idx + 2}. {tanpaTahapReview || idx > 0 ? 'Disetujui' : 'Ditinjau'}
                         </p>
                         <p
                           className={`text-[8.5px] font-bold mt-0.5 ${
@@ -2707,12 +2857,16 @@ export default function DokumenInternalModule({
         </Modal>
       )}
 
-      {/* MODAL PILIH ALKES SISTEM */}
+      {/* MODAL PILIH ALKES SISTEM / PRODUCT CATALOG */}
       {modalAlkesTerbuka && (
         <Modal
           onClose={() => setModalAlkesTerbuka(false)}
-          judul="Pilih Alkes dari Stok FEFO & Register NIE"
-          keterangan="Data Izin Edar (AKL/AKD), Nomor Batch, dan Expired Date ditarik otomatis ke tabel dokumen."
+          judul={adalahQuotation ? 'Pilih Produk dari Product Catalog' : 'Pilih Alkes dari Stok FEFO & Register NIE'}
+          keterangan={
+            adalahQuotation
+              ? 'Pilih produk dari Product Catalog (beserta SKU, NIE, dan harga referensi) untuk dimasukkan ke Quotation.'
+              : 'Data Izin Edar (AKL/AKD), Nomor Batch, dan Expired Date ditarik otomatis ke tabel dokumen.'
+          }
         >
           <div className="space-y-3">
             <div className="relative">
@@ -2721,7 +2875,11 @@ export default function DokumenInternalModule({
                 type="text"
                 value={cariAlkes}
                 onChange={(e) => setCariAlkes(e.target.value)}
-                placeholder="Cari nama alat kesehatan, batch, atau nomor AKL/AKD..."
+                placeholder={
+                  adalahQuotation
+                    ? 'Cari nama produk, SKU, tipe/model, atau nomor izin edar...'
+                    : 'Cari nama alat kesehatan, batch, atau nomor AKL/AKD...'
+                }
                 className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs"
               />
             </div>
