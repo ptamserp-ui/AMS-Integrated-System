@@ -4,11 +4,14 @@ set -Eeuo pipefail
 usage() {
   cat <<'HELP'
 Usage: bash deploy-linux.sh --env staging|production --domain DOMAIN \
-  --expected-project PROJECT_ID --expected-database DATABASE_ID [--service ams]
+  --expected-project PROJECT_ID --expected-database DATABASE_ID [--service ams] \
+  [--preserve-local-runtime]
 
 Run on the Linux VPS as an operator with noninteractive sudo access for AMS.
 Updates a clean /opt/ams/app checkout on main, tests/builds, restarts only AMS,
 and verifies local and public health. Does not provision or modify the proxy.
+--preserve-local-runtime permits only unstaged modifications to the CMS snapshot
+and archived PocketBase config, with a private backup and upstream conflict checks.
 HELP
 }
 
@@ -25,10 +28,12 @@ SERVICE_NAME=ams
 APP_DIR=/opt/ams/app
 APP_USER=ams
 APP_PORT=3000
+PRESERVE_LOCAL_RUNTIME=false
 
 while (( $# )); do
   case "$1" in
     --help|-h) usage; exit 0 ;;
+    --preserve-local-runtime) PRESERVE_LOCAL_RUNTIME=true; shift ;;
     --env|--domain|--expected-project|--expected-database|--service)
       (( $# >= 2 )) || fail "Missing value for $1"
       [[ -n "$2" && "$2" != --* ]] || fail "Missing value for $1"
@@ -68,7 +73,8 @@ printf 'Target: https://%s, environment=%s, service=%s, Firebase=%s/%s\n' \
 read -r -p 'Deploy origin/main and restart only this AMS service? Type DEPLOY: ' confirmation
 [[ "$confirmation" == DEPLOY ]] || fail "Deployment cancelled"
 
-sudo -n -u "$APP_USER" -- env APP_DIR="$APP_DIR" DEPLOYMENT_ENV="$DEPLOYMENT_ENV" bash <<'APP_SCRIPT'
+sudo -n -u "$APP_USER" -- env APP_DIR="$APP_DIR" DEPLOYMENT_ENV="$DEPLOYMENT_ENV" \
+  PRESERVE_LOCAL_RUNTIME="$PRESERVE_LOCAL_RUNTIME" bash <<'APP_SCRIPT'
 set -Eeuo pipefail
 cd "$APP_DIR"
 test -d .git || { echo "AppDir is not a Git checkout." >&2; exit 1; }
@@ -81,21 +87,70 @@ node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' 
   echo "Expected branch main; refusing deployment." >&2
   exit 1
 }
-if [[ -n "$(git status --porcelain)" ]]; then
-  echo "Checkout has local changes; preserve and reconcile them before deploying." >&2
-  git status --short
-  exit 1
+preserved_paths=()
+backup_dir=
+status="$(git status --porcelain=v1 --untracked-files=all)"
+if [[ -n "$status" ]]; then
+  if [[ "$PRESERVE_LOCAL_RUNTIME" != true ]]; then
+    echo "Checkout has local changes; preserve and reconcile them before deploying." >&2
+    git status --short
+    exit 1
+  fi
+  while IFS= read -r entry; do
+    case "$entry" in
+      " M archive/pocketbase-legacy/pocketbase-config.json"|" M public/website-published.json")
+        preserved_paths+=("${entry:3}")
+        ;;
+      *) echo "Unexpected local change; refusing deployment: $entry" >&2; exit 1 ;;
+    esac
+  done <<< "$status"
+  previous_umask="$(umask)"
+  umask 077
+  backup_root="$(git rev-parse --absolute-git-dir)/ams-deploy-backups"
+  mkdir -p "$backup_root"
+  chmod 700 "$backup_root"
+  backup_dir="$(mktemp -d "$backup_root/runtime-XXXXXXXX")"
+  for file in "${preserved_paths[@]}"; do
+    [[ -f "$file" && ! -L "$file" ]] || { echo "Expected regular file: $file" >&2; exit 1; }
+    node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$file"
+    mkdir -p "$backup_dir/$(dirname "$file")"
+    cp -- "$file" "$backup_dir/$file"
+    cmp -- "$file" "$backup_dir/$file"
+  done
+  sha256sum -- "${preserved_paths[@]}" > "$backup_dir/SHA256SUMS"
+  (cd "$backup_dir" && sha256sum -c SHA256SUMS >/dev/null)
+  git diff --binary -- "${preserved_paths[@]}" > "$backup_dir/local.patch"
+  umask "$previous_umask"
+  printf 'Private runtime backup: %s\n' "$backup_dir"
 fi
 git fetch --prune origin main
-git pull --ff-only origin main
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || {
-  echo "HEAD differs from origin/main; refusing to deploy local commits." >&2
+target_commit="$(git rev-parse origin/main)"
+git merge-base --is-ancestor HEAD "$target_commit" || {
+  echo "Local commits diverge from origin/main; refusing deployment." >&2
+  exit 1
+}
+if (( ${#preserved_paths[@]} )); then
+  git diff --quiet HEAD "$target_commit" -- "${preserved_paths[@]}" || {
+    echo "Upstream touches a preserved runtime file; reconcile manually. Backup retained." >&2
+    exit 1
+  }
+  sha256sum -c "$backup_dir/SHA256SUMS" >/dev/null
+fi
+git merge --ff-only "$target_commit"
+[[ "$(git rev-parse HEAD)" == "$target_commit" ]] || {
+  echo "HEAD differs from the verified target commit." >&2
   exit 1
 }
 npm ci
 npm run lint
 npm test -- --mode "$DEPLOYMENT_ENV"
 npm run "build:$DEPLOYMENT_ENV"
+if (( ${#preserved_paths[@]} )); then
+  sha256sum -c "$backup_dir/SHA256SUMS" >/dev/null || {
+    echo "Runtime files changed during deployment; refusing restart. Backup retained." >&2
+    exit 1
+  }
+fi
 APP_SCRIPT
 
 sudo -n systemctl restart "$SERVICE_NAME"

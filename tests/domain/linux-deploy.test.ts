@@ -77,7 +77,9 @@ describe('Deploy Linux melalui SSH', () => {
             elif [[ "$*" == *"systemctl show"*"--property=LoadState"* ]]; then echo loaded
             elif [[ "$*" == *"systemctl cat"* || "$*" == *"systemctl restart"* ]]; then exit 0
             elif [[ "$*" == *" env "* ]]; then
-              exec env APP_DIR="$DEPLOY_TEST_APP" DEPLOYMENT_ENV=staging bash
+              while [[ "$1" != env ]]; do shift; done
+              shift 2
+              exec env APP_DIR="$DEPLOY_TEST_APP" "$@"
             elif [[ "$*" == *"rev-parse HEAD"* ]]; then echo test-commit
             else echo "Unexpected sudo call" >&2; exit 1
             fi
@@ -86,16 +88,29 @@ describe('Deploy Linux melalui SSH', () => {
             echo "git $*" >> "$DEPLOY_TEST_TRACE"
             case "$*" in
               "branch --show-current") echo main ;;
-              "status --porcelain") [[ "$DEPLOY_TEST_CASE" != dirty ]] || echo " M public/website-published.json"; exit 0 ;;
+              "status --porcelain=v1 --untracked-files=all")
+                if [[ "$DEPLOY_TEST_CASE" == dirty || "$DEPLOY_TEST_CASE" == preserve-* ]]; then
+                  echo " M public/website-published.json"
+                  echo " M archive/pocketbase-legacy/pocketbase-config.json"
+                fi
+                if [[ "$DEPLOY_TEST_CASE" == preserve-unexpected ]]; then echo " M server.ts"; fi
+                ;;
               "status --short") echo " M public/website-published.json" ;;
               "rev-parse HEAD"|"rev-parse origin/main") echo test-commit ;;
-              "fetch --prune origin main"|"pull --ff-only origin main") exit 0 ;;
+              "rev-parse --absolute-git-dir") echo "$DEPLOY_TEST_APP/.git" ;;
+              "fetch --prune origin main"|"merge --ff-only test-commit"|"merge-base --is-ancestor HEAD test-commit") exit 0 ;;
+              "diff --quiet HEAD test-commit -- "*)
+                if [[ "$DEPLOY_TEST_CASE" == preserve-conflict ]]; then exit 1; fi ;;
+              "diff --binary -- "*) echo "test backup patch" ;;
               *) exit 1 ;;
             esac
           `,
           npm: `
             echo "npm $*" >> "$DEPLOY_TEST_TRACE"
             if [[ "$DEPLOY_TEST_CASE" == build-fail && "$*" == "run build:staging" ]]; then exit 1; fi
+            if [[ "$DEPLOY_TEST_CASE" == preserve-mutated && "$*" == "run build:staging" ]]; then
+              echo '{"changed":true}' > "$DEPLOY_TEST_APP/public/website-published.json"
+            fi
           `,
           curl: `
             if [[ "$DEPLOY_TEST_CASE" == wrong-target ]]; then
@@ -111,10 +126,18 @@ describe('Deploy Linux melalui SSH', () => {
         for (const [name, content] of Object.entries(mocks)) {
           fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\nset -euo pipefail\n${content}\n`, { mode: 0o755 });
         }
-        for (const scenario of ['success', 'dirty', 'build-fail', 'wrong-target']) {
+        const runtimeFiles = ['public/website-published.json', 'archive/pocketbase-legacy/pocketbase-config.json'];
+        for (const scenario of ['success', 'dirty', 'build-fail', 'wrong-target',
+          'preserve-success', 'preserve-conflict', 'preserve-unexpected', 'preserve-mutated']) {
           fs.writeFileSync(trace, '');
+          for (const file of runtimeFiles) {
+            const target = path.join(app, file);
+            fs.mkdirSync(path.dirname(target), { recursive: true });
+            fs.writeFileSync(target, '{"local":"preserve-me"}\n');
+          }
+          const preserveArgs = scenario.startsWith('preserve-') ? ['--preserve-local-runtime'] : [];
           const result = spawnSync(bash, ['-c',
-            'cd "$DEPLOY_TEST_BIN"; export PATH="$PWD:$PATH"; exec bash "$@"', '--', bashScript, ...args], {
+            'cd "$DEPLOY_TEST_BIN"; export PATH="$PWD:$PATH"; exec bash "$@"', '--', bashScript, ...args, ...preserveArgs], {
             encoding: 'utf8',
             input: 'DEPLOY\n',
             env: {
@@ -126,8 +149,9 @@ describe('Deploy Linux melalui SSH', () => {
             }
           });
           const calls = fs.readFileSync(trace, 'utf8');
-          expect(result.status, result.stderr).toBe(scenario === 'success' ? 0 : 1);
-          if (scenario === 'success') {
+          const succeeded = scenario === 'success' || scenario === 'preserve-success';
+          expect(result.status, result.stderr).toBe(succeeded ? 0 : 1);
+          if (succeeded) {
             expect(result.stdout).toContain('DEPLOY_STAGING_OK: test-commit');
             expect(calls).toContain('npm run build:staging');
             expect(calls).toContain('systemctl restart ams');
@@ -139,11 +163,27 @@ describe('Deploy Linux melalui SSH', () => {
               expect(calls).not.toContain('npm ci');
             }
           }
+          if (scenario === 'preserve-conflict') {
+            expect(result.stderr).toContain('Upstream touches a preserved runtime file');
+            expect(calls).not.toContain('git merge --ff-only');
+            expect(calls).not.toContain('npm ci');
+          }
+          if (scenario.startsWith('preserve-') && scenario !== 'preserve-unexpected') {
+            const backupPath = result.stdout.match(/Private runtime backup: (.+)/)?.[1]?.trim();
+            expect(backupPath).toBeDefined();
+            for (const file of runtimeFiles) {
+              const normalizedBackup = backupPath!.replace(/^\/([a-z])\//i, '$1:/');
+              expect(fs.readFileSync(path.join(normalizedBackup, file), 'utf8')).toBe('{"local":"preserve-me"}\n');
+              if (scenario !== 'preserve-mutated') {
+                expect(fs.readFileSync(path.join(app, file), 'utf8')).toBe('{"local":"preserve-me"}\n');
+              }
+            }
+          }
         }
       } finally {
         fs.rmSync(root, { recursive: true, force: true });
       }
-    }, 30_000);
+    }, 60_000);
   });
 
   it('menyediakan deploy terkonfirmasi dan dry-run tanpa operasi VPS', () => {

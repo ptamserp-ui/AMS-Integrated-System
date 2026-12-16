@@ -281,6 +281,21 @@ bash /opt/ams/app/deploy-linux.sh \
 
 Ketik `DEPLOY` saat konfirmasi. Script harus sudah tersedia di `origin/main` sebelum bootstrap pull di atas; perubahan lokal yang belum di-push tidak tersedia di VPS. Akhir baris script dijaga LF melalui `.gitattributes`, tidak perlu `chmod +x` ketika memakai `bash`.
 
+Jika checkout memiliki perubahan isi yang memang perlu dipertahankan pada `public/website-published.json` dan/atau `archive/pocketbase-legacy/pocketbase-config.json`, jangan jalankan bootstrap pull di atas. Gunakan salinan skrip terbaru di home operator (transfer lewat SCP dari checkout lokal yang tepercaya), lalu tambahkan `--preserve-local-runtime` pada perintah deploy. Contoh setelah transfer:
+
+```bash
+sudo -v &&
+bash "$HOME/deploy-linux.sh" \
+  --env staging \
+  --domain erp.remediams.com \
+  --expected-project ams-integrated-system-2b9e2 \
+  --expected-database '(default)' \
+  --service ams \
+  --preserve-local-runtime
+```
+
+Opsi ini hanya mengizinkan modifikasi **unstaged** pada dua file tersebut; perubahan lain, file baru, penghapusan, rename, atau staging tetap ditolak. Skrip memvalidasi JSON dan membuat backup privat beserta patch/checksum di direktori metadata Git `ams-deploy-backups/runtime-*` (umumnya `/opt/ams/app/.git/ams-deploy-backups/`, bukan untuk di-commit atau dikirim ke chat). Lokasi backup ditampilkan tanpa isinya. Pembaruan wajib fast-forward dan ditolak sebelum merge/build jika upstream mengubah file lokal yang dipertahankan. Checksum diperiksa sebelum merge dan setelah build; perubahan selama deployment menahan restart. File lokal tidak di-reset, di-stash, atau ditimpa. Perubahan upstream yang berbenturan memerlukan rekonsiliasi manual; backup tidak dihapus otomatis.
+
 Untuk produksi, verifikasi domain, project/database, `.env.production`, dan unit systemd produksi secara terpisah lalu gunakan `--env production` dengan target tersebut. Jangan menganggap contoh staging sebagai konfigurasi produksi.
 
 #### Dari PowerShell Windows melalui SSH
