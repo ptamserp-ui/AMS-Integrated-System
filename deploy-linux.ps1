@@ -244,6 +244,8 @@ foreach ($placeholder in $replacements.Keys) {
   $remoteScriptTemplate = $remoteScriptTemplate.Replace($placeholder, [string]$replacements[$placeholder])
 }
 
+# Bash requires LF even when Git checks out this PowerShell script with CRLF.
+$remoteScriptTemplate = $remoteScriptTemplate.Replace("`r`n", "`n").Replace("`r", "`n")
 $encodedRemoteScript = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($remoteScriptTemplate))
 $remoteCommand = "printf '%s' '$encodedRemoteScript' | base64 --decode | bash"
 $sshArguments = @(

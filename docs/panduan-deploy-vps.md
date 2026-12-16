@@ -245,7 +245,45 @@ curl -fsS "https://$DOMAIN/api/health"
 
 Nginx memerlukan penerusan header `Upgrade` dan `Connection` untuk WebSocket; lihat [dokumentasi WebSocket Nginx](https://nginx.org/en/docs/http/websocket.html). Jangan expose port 3000 langsung. Jangan menambahkan header CSP yang belum diuji terhadap Firebase dan seluruh fitur aplikasi.
 
-### 7. Deploy rutin dari Windows melalui SSH
+### 7. Deploy rutin dari VPS Linux atau Windows melalui SSH
+
+#### Langsung dari terminal VPS Linux (Bash)
+
+Gunakan `deploy-linux.sh` setelah masuk sebagai operator SSH. Prasyarat sudo, environment, service, dan checkout bersih sama dengan prosedur Windows di bawah. Script hanya menerima branch `main` dari `origin`, menolak perubahan lokal (termasuk snapshot CMS), lalu menjalankan install dependency, lint, tes mode target, build, restart service AMS, dan pemeriksaan health/project/database lokal serta HTTPS publik. Tidak mengubah Nginx, firewall, atau service aplikasi lain. Kegagalan setelah restart tidak melakukan rollback otomatis.
+
+Contoh untuk **staging yang dilaporkan aktif** pada `erp.remediams.com`, Firebase `ams-integrated-system-2b9e2` / `(default)`, service `ams`:
+
+```bash
+sudo -n -u ams -- bash -c '
+  set -euo pipefail
+  cd /opt/ams/app
+  test "$(git branch --show-current)" = main
+  test -z "$(git status --porcelain)" || {
+    echo "Checkout berubah; simpan dan rekonsiliasi dahulu. Jangan reset snapshot CMS." >&2
+    git status --short
+    exit 1
+  }
+  git fetch origin main
+  git pull --ff-only origin main
+'
+```
+
+Hanya jika perintah di atas berhasil, jalankan:
+
+```bash
+bash /opt/ams/app/deploy-linux.sh \
+  --env staging \
+  --domain erp.remediams.com \
+  --expected-project ams-integrated-system-2b9e2 \
+  --expected-database '(default)' \
+  --service ams
+```
+
+Ketik `DEPLOY` saat konfirmasi. Script harus sudah tersedia di `origin/main` sebelum bootstrap pull di atas; perubahan lokal yang belum di-push tidak tersedia di VPS. Akhir baris script dijaga LF melalui `.gitattributes`, tidak perlu `chmod +x` ketika memakai `bash`.
+
+Untuk produksi, verifikasi domain, project/database, `.env.production`, dan unit systemd produksi secara terpisah lalu gunakan `--env production` dengan target tersebut. Jangan menganggap contoh staging sebagai konfigurasi produksi.
+
+#### Dari PowerShell Windows melalui SSH
 
 `deploy-linux.ps1` berjalan di PC Windows, bukan di VPS. Siapkan terlebih dahulu:
 
@@ -253,6 +291,8 @@ Nginx memerlukan penerusan header `Upgrade` dan `Connection` untuk WebSocket; li
 2. Kunci SSH administrator telah terpasang dan host key VPS telah diverifikasi/dicatat di `known_hosts`; script menggunakan `BatchMode` dan tidak menerima password interaktif.
 3. Pengguna SSH memiliki akses `sudo -n` untuk menjalankan command sebagai akun aplikasi dan mengelola **service AMS yang ditentukan**. Jangan beri hak untuk mengelola service lain.
 4. Working tree remote bersih. Script menolak perubahan lokal; tidak menjalankan reset, clean, atau force-pull.
+
+Skrip menormalkan payload Bash menjadi akhir baris LF sebelum encoding/pengiriman SSH, termasuk jika checkout Windows memakai CRLF. Jika muncul `invalid option name` pada `pipefail`, gunakan skrip lokal terbaru dengan normalisasi tersebut; jangan menonaktifkan strict mode Bash.
 
 Contoh deploy staging: ganti domain, host, project dan nama service sesuai target yang sudah diverifikasi.
 
@@ -295,4 +335,4 @@ Script melakukan fetch dan fast-forward branch, `npm ci`, lint, tes sesuai mode,
 
 ## Catatan pembaruan Linux
 
-Instruksi Linux historis berbasis PocketBase/PM2 telah digantikan oleh prosedur Firebase + systemd di atas. Gunakan hanya panduan aktif dan deploy-linux.ps1; jangan jalankan perintah legacy dari salinan dokumen lama.
+Instruksi Linux historis berbasis PocketBase/PM2 telah digantikan oleh prosedur Firebase + systemd di atas. Gunakan hanya panduan aktif dengan `deploy-linux.sh` dari VPS atau `deploy-linux.ps1` dari Windows; jangan jalankan perintah legacy dari salinan dokumen lama.
