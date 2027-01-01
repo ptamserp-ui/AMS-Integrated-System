@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { KonfigurasiSitus, ProdukKatalog, RbacResourceId, RoleDefinition } from '../src/types/index';
 import { isFinanceSyncKey } from '../src/utils/financeArchive';
+import { isMasterDbSyncKey } from '../src/utils/masterDatabase';
 import { isProtectedCatalogOrWebsiteKey } from '../src/utils/purgeProtection';
 import { normalisasiProdukKatalog, produkKatalogUntukWebsite } from '../src/utils/productCatalog';
 import { gabungkanRfqWebsite, KUNCI_RFQ_WEBSITE } from './websiteRfq';
@@ -68,12 +69,13 @@ export function isValidSyncKey(key: string): boolean {
 }
 
 function dipertahankanSaatReset(key: string): boolean {
-  return isProtectedCatalogOrWebsiteKey(key) || isFinanceSyncKey(key) ||
+  return isProtectedCatalogOrWebsiteKey(key) || isFinanceSyncKey(key) || isMasterDbSyncKey(key) ||
     key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
 }
 
 export function mapSyncKeyToResource(key: string): RbacResourceId {
   if (key.startsWith('website_')) return 'website';
+  if (isMasterDbSyncKey(key)) return 'master-database';
   if (key === 'izin_edar' || key === 'sertifikat') return 'ra-pjt';
   if (key === 'dokumen_mutu' || key === 'capa' || key === 'produk_kembalian' || key === 'audit_internal_iso') {
     return 'qa-mutu';
@@ -162,7 +164,12 @@ export function canReadSyncKey(role: RoleDefinition, key: string, employeeId?: s
   if (PUBLIC_SYNC_KEYS.has(key) || key === 'sistem_data_manifest') return true;
   if (role.id === 'developer_it_support') return true;
   if (key === 'purchase_order' || key === 'pemasok') {
-    return ['purchasing-procurement', 'sales-marketing', 'gudang-logistik'].some(
+    return ['purchasing-procurement', 'sales-marketing', 'gudang-logistik', 'master-database'].some(
+      (resource) => role.permissions[resource as RbacResourceId]?.includes('view')
+    );
+  }
+  if (key === 'product_catalog' || isMasterDbSyncKey(key)) {
+    return ['product-catalog', 'master-database', 'sales-marketing', 'dokumen-internal'].some(
       (resource) => role.permissions[resource as RbacResourceId]?.includes('view')
     );
   }
@@ -364,6 +371,16 @@ export function canWriteSyncKey(role: RoleDefinition, key: string): boolean {
     );
   }
 
+  if (key === 'product_catalog' || isMasterDbSyncKey(key)) {
+    const prodPerms = role.permissions['product-catalog'] || [];
+    const masterPerms = role.permissions['master-database'] || [];
+    const writeActions = ['create', 'update', 'approve', 'publish'];
+    return (
+      writeActions.some((a) => prodPerms.includes(a as never)) ||
+      writeActions.some((a) => masterPerms.includes(a as never))
+    );
+  }
+
   const resource = mapSyncKeyToResource(key);
   const perms = role.permissions[resource];
   if (!Array.isArray(perms)) return false;
@@ -428,6 +445,7 @@ export function validateHrisReplacement(
 
 const MEDIA_WRITE_RESOURCES: RbacResourceId[] = [
   'website',
+  'master-database',
   'product-catalog',
   'dokumen-internal',
   'sales-marketing',

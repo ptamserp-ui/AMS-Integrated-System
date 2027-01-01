@@ -3,6 +3,7 @@ import type { AksesEfektif, ModuleNavId } from '../types';
 export const SEMUA_ID_MODUL: ModuleNavId[] = [
   'overview',
   'website',
+  'master-database',
   'qc-inspeksi',
   'gudang-logistik',
   'teknisi-service',

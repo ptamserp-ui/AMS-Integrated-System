@@ -14,6 +14,8 @@ import SyncAccessHold, { useSyncHoldReason } from './components/common/SyncAcces
 import type { SalesTab } from './components/modules/commercial/SalesModule';
 import type { ITSubTabId } from './components/modules/supporting/ITModule';
 import type { GudangTabId } from './components/modules/operations/gudang/ui';
+import type { MasterSubmenuId } from './types/masterDatabase';
+import { isMasterDbSyncKey } from './utils/masterDatabase';
 
 import type { AksesEfektif, DivisionId, ModuleNavId, PelangganB2B, RbacResourceId, UserRole } from './types';
 import { Lock, RefreshCw, ShieldCheck, X } from 'lucide-react';
@@ -43,7 +45,7 @@ const ProductCatalogModule = lazy(() => import('./components/modules/commercial/
 const SalesModule = lazy(() => import('./components/modules/commercial/SalesModule'));
 const HRDModule = lazy(() => import('./components/modules/supporting/HRDModule'));
 const ITModule = lazy(() => import('./components/modules/supporting/ITModule'));
-const DokumenInternalModule = lazy(() => import('./components/modules/supporting/DokumenInternalModule'));
+const MasterDatabaseModule = lazy(() => import('./components/modules/master/MasterDatabaseModule'));
 const WebsiteModule = lazy(() => import('./components/modules/website/WebsiteModule'));
 
 function PemuatModul({ layarPenuh = false }: { layarPenuh?: boolean }) {
@@ -64,6 +66,7 @@ function PemuatModul({ layarPenuh = false }: { layarPenuh?: boolean }) {
 function modulUntukKunciSync(key: string): RbacResourceId | 'all' {
   if (key === 'all') return 'all';
   if (key.startsWith('website_')) return 'website';
+  if (isMasterDbSyncKey(key)) return 'master-database';
   if (key === 'izin_edar' || key === 'sertifikat') return 'ra-pjt';
   if (key === 'dokumen_mutu' || key === 'capa' || key === 'produk_kembalian' || key === 'audit_internal_iso') {
     return 'qa-mutu';
@@ -254,6 +257,7 @@ function Dasbor({
   const [itSubTab, setItSubTab] = useState<ITSubTabId>('traceability');
   const [salesSubTab, setSalesSubTab] = useState<SalesTab>('order');
   const [purchasingTab, setPurchasingTab] = useState<'pemasok' | 'po'>('pemasok');
+  const [masterSubmenu, setMasterSubmenu] = useState<MasterSubmenuId>('dashboard');
   const [isTraceabilityOpen, setIsTraceabilityOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [showComplianceBanner, setShowComplianceBanner] = useState(true);
@@ -285,7 +289,13 @@ function Dasbor({
     const unsub = db.subscribeRemoteUpdate((keys, reason) => {
       if (reason === 'hydrate-public') return;
       // Modul yang sudah mengelola state sinkronisasinya sendiri tidak perlu remount penuh
-      if (activeTab === 'website' || activeTab === 'it-traceability' || activeTab === 'product-catalog' || activeTab === 'overview') return;
+      if (
+        activeTab === 'website' ||
+        activeTab === 'master-database' ||
+        activeTab === 'it-traceability' ||
+        activeTab === 'product-catalog' ||
+        activeTab === 'overview'
+      ) return;
 
       const relevan = keys.some((k) => {
         if (k === 'all') return true;
@@ -360,6 +370,12 @@ function Dasbor({
           if (target.itSubTab) setItSubTab(target.itSubTab);
           if (target.gudangTab) setGudangTabAwal(target.gudangTab);
           if (target.purchasingTab) setPurchasingTab(target.purchasingTab);
+          if (target.masterSubmenu) setMasterSubmenu(target.masterSubmenu);
+          if (target.moduleId === 'dokumen-internal') {
+            setMasterSubmenu('master-documents');
+            setActiveTab('master-database');
+            return;
+          }
           setActiveTab(target.moduleId);
         }}
       />
@@ -506,6 +522,19 @@ function Dasbor({
             {activeTab === 'purchasing-procurement' && <ProcurementModule sesi={sesi} initialTab={purchasingTab} onTabChange={setPurchasingTab} />}
             {activeTab === 'product-catalog' && <ProductCatalogModule currentRole={currentRole} sesi={sesi} />}
 
+            {/* Master Database (Product, Supplier, Customer, Warehouse & Master Documents) */}
+            {(activeTab === 'master-database' || activeTab === 'dokumen-internal') && (
+              <MasterDatabaseModule
+                currentRole={currentRole}
+                sesi={sesi}
+                initialSubmenu={activeTab === 'dokumen-internal' ? 'master-documents' : masterSubmenu}
+                onSubmenuChange={setMasterSubmenu}
+                pelangganQuotationAwal={quotationPelangganAwal}
+                onKonsumsiPelangganQuotation={() => setQuotationPelangganAwal(null)}
+                onOpenWebsiteCms={bolehAksesModul('website', aksesAktif) ? () => setActiveTab('website') : undefined}
+              />
+            )}
+
             {/* Sales & Marketing */}
             {activeTab === 'sales-marketing' && (
               <SalesModule
@@ -515,21 +544,22 @@ function Dasbor({
                 onTabChange={setSalesSubTab}
                 onBuatQuotationUntukPelanggan={(pel) => {
                   setQuotationPelangganAwal(pel);
-                  setActiveTab('dokumen-internal');
+                  setMasterSubmenu('master-documents');
+                  setActiveTab('master-database');
                 }}
+                onBukaMasterCustomer={
+                  bolehAksesModul('master-database', aksesAktif)
+                    ? () => {
+                        setMasterSubmenu('customer-master');
+                        setActiveTab('master-database');
+                      }
+                    : undefined
+                }
               />
             )}
 
             {/* Supporting System */}
             {activeTab === 'hrd-pelatihan' && <HRDModule />}
-            {activeTab === 'dokumen-internal' && (
-              <DokumenInternalModule
-                currentRole={currentRole}
-                sesi={sesi}
-                pelangganQuotationAwal={quotationPelangganAwal}
-                onKonsumsiPelangganQuotation={() => setQuotationPelangganAwal(null)}
-              />
-            )}
             {activeTab === 'it-traceability' && (
               <ITModule
                 currentRole={currentRole}

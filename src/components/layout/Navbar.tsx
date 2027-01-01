@@ -28,7 +28,8 @@ import {
   LogOut,
   Smartphone,
   ShieldAlert,
-  FileCheck2
+  FileCheck2,
+  Database
 } from 'lucide-react';
 import { AksesEfektif, DivisionId, ModuleId, UserRole } from '../../types';
 import LogoAplikasi from '../common/LogoAplikasi';
@@ -76,15 +77,17 @@ export const DIVISION_LABELS: Record<DivisionId, string> = {
 
 export const MAIN_MENU: MainMenuItem[] = [
   { kind: 'tab', id: 'website' },
+  { kind: 'tab', id: 'master-database' },
   { kind: 'tab', id: 'sales-marketing' },
   { kind: 'division', id: 'operations' },
   { kind: 'division', id: 'support' },
-  { kind: 'tab', id: 'dokumen-internal' },
   { kind: 'tab', id: 'overview' }
 ];
 
 export const ALL_TABS: TabDef[] = [
   { id: 'website', label: 'Website', short: 'Website', icon: Globe },
+
+  { id: 'master-database', label: 'Master Database', short: 'Master DB', icon: Database, badge: 'ERP' },
 
   { id: 'sales-marketing', label: 'Sales & Marketing', short: 'Sales', icon: TrendingUp, badge: 'LKPP' },
 
@@ -98,12 +101,13 @@ export const ALL_TABS: TabDef[] = [
   { id: 'hrd-pelatihan', label: 'HRD & General Affairs (GA)', short: 'HRD & GA', icon: Users, group: 'support' },
   { id: 'it-traceability', label: 'Information Technology (IT)', short: 'IT Hub', icon: Cpu, group: 'support', badge: 'IT' },
 
-  { id: 'dokumen-internal', label: 'Internal Document', short: 'Internal Doc', icon: FileCheck2, badge: 'CDAKB' },
+  { id: 'dokumen-internal', label: 'Master Documents', short: 'Master Doc', icon: FileCheck2, badge: 'CDAKB' },
   { id: 'overview', label: 'Executive Overview', short: 'Overview', icon: LayoutDashboard, badge: 'Cockpit' },
 ];
 
 const BOTTOM_PRIORITY: Array<ModuleId | 'overview'> = [
   'overview',
+  'master-database',
   'gudang-logistik',
   'sales-marketing',
 ];

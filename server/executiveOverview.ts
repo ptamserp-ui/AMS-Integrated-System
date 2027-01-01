@@ -78,7 +78,7 @@ export function buildExecutiveSummary(read: ReadEntry, from: string, to: string,
     period('teknisi-service', 'Layanan Teknis', 'Layanan berdasarkan tanggal jadwal, bukan tanggal selesai.', 'layanan_teknis', 'tanggalJadwal'),
     period('produksi-cpakb', 'Manufaktur', 'Bets berdasarkan tanggal mulai.', 'bets_produksi', 'tanggalMulai'),
     period('hrd-pelatihan', 'HRD & GA', 'Catatan absensi berdasarkan tanggal; bukan jumlah karyawan unik.', 'hris_absensi', 'tanggal'),
-    period('dokumen-internal', 'Internal Document', 'Dokumen berdasarkan tanggal dokumen.', 'dokumen_internal_v1', 'tanggalDokumen'),
+    period('master-database', 'Master Database (Documents)', 'Dokumen berdasarkan tanggal dokumen.', 'dokumen_internal_v1', 'tanggalDokumen'),
     period('it-traceability', 'IT & Traceability', 'Catatan audit aplikasi berdasarkan tanggal yang tersimpan; bukan seluruh aktivitas.', 'audit_trail', 'waktu'),
     current('gudang-logistik', 'Stok Gudang', 'Jumlah baris stok saat ini; bukan jumlah unit atau riwayat.', 'stok_gudang')
   ];

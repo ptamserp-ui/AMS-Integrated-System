@@ -14,7 +14,8 @@ export type ModuleId =
   // 3. Commercial & Market
   | 'sales-marketing'
   | 'pms-vigilance'
-  // 4. Supporting System
+  // 4. Supporting System & Master Database
+  | 'master-database'
   | 'hrd-pelatihan'
   | 'finance-akuntansi'
   | 'dokumen-internal'

@@ -238,8 +238,12 @@ export const KATALOG_KOLEKSI_DATA: readonly DefinisiKoleksiData[] = [
   { key: 'website_media_v1', label: 'Galeri Media Website', modul: 'Website & CMS', kategori: 'konfigurasi_user' },
   { key: 'quotation_identitas_v1', label: 'Identitas Kop Quotation (Sinkron Internal Document)', modul: 'Internal Document', kategori: 'konfigurasi_user' },
   { key: 'quotation_riwayat_v1', label: 'Riwayat Quotation Legacy', modul: 'Internal Document', kategori: 'konfigurasi_user' },
-  { key: 'dokumen_internal_identitas_v1', label: 'Identitas Kop Internal Document', modul: 'Internal Document', kategori: 'konfigurasi_user' },
-  { key: 'dokumen_internal_v1', label: 'Arsip Internal Document & Quotation', modul: 'Internal Document', kategori: 'konfigurasi_user' },
+  { key: 'dokumen_internal_identitas_v1', label: 'Identitas Kop Master Documents', modul: 'Master Database — Master Documents', kategori: 'konfigurasi_user' },
+  { key: 'dokumen_internal_v1', label: 'Arsip Master Documents & Quotation', modul: 'Master Database — Master Documents', kategori: 'konfigurasi_user' },
+  { key: 'master_product_overlay_v1', label: 'Atribut ERP Master Product', modul: 'Master Database', kategori: 'konfigurasi_user' },
+  { key: 'master_db_collections_v1', label: 'Koleksi Induk Master Database', modul: 'Master Database', kategori: 'konfigurasi_user' },
+  { key: 'master_db_code_rules_v1', label: 'Konfigurasi Format Kode Master Database', modul: 'Master Database', kategori: 'konfigurasi_user' },
+  { key: 'master_db_audit_logs_v1', label: 'Riwayat Perubahan Master Database', modul: 'Master Database', kategori: 'konfigurasi_user' },
   { key: 'catalog_settings_v1', label: 'Pengaturan e-Katalog PDF Internal', modul: 'Sales & Marketing', kategori: 'konfigurasi_user' }
 ] as const;
 

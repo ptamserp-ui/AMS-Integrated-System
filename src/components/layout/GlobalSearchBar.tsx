@@ -13,6 +13,7 @@ import {
 import type { SalesTab } from '../modules/commercial/SalesModule';
 import type { ITSubTabId } from '../modules/supporting/ITModule';
 import type { GudangTabId } from '../modules/operations/gudang/ui';
+import type { MasterSubmenuId } from '../../types/masterDatabase';
 
 export interface SearchNavigationTarget {
   moduleId: ModuleNavId;
@@ -20,6 +21,7 @@ export interface SearchNavigationTarget {
   itSubTab?: ITSubTabId;
   gudangTab?: GudangTabId;
   purchasingTab?: 'pemasok' | 'po';
+  masterSubmenu?: MasterSubmenuId;
 }
 
 interface GlobalSearchBarProps {
@@ -224,7 +226,8 @@ export default function GlobalSearchBar({
       salesSubTab: item.salesSubTab,
       itSubTab: item.itSubTab,
       gudangTab: item.gudangTab,
-      purchasingTab: item.purchasingTab
+      purchasingTab: item.purchasingTab,
+      masterSubmenu: item.masterSubmenu
     });
   };
 

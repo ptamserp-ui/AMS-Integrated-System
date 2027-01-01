@@ -68,6 +68,7 @@ export const RBAC_RESOURCES: Array<{
 }> = [
   { id: 'overview', label: 'Executive Overview', group: 'Utama', actions: ['view', 'export'] },
   { id: 'website', label: 'Website (CMS Situs Publik)', group: 'Utama', actions: ['view', 'create', 'update', 'publish', 'export'] },
+  { id: 'master-database', label: 'Master Database (Product, Supplier, Customer & Documents)', group: 'Utama', actions: ['view', 'create', 'update', 'delete', 'approve', 'export'] },
   { id: 'ra-pjt', label: 'Regulatory Affairs (RA) & PJT', group: 'Regulatory Affairs', actions: ['view', 'create', 'update', 'delete', 'approve', 'export'] },
   { id: 'qa-mutu', label: 'Quality Assurance (QA)', group: 'Regulatory Affairs', actions: ['view', 'create', 'update', 'delete', 'approve', 'export'] },
   { id: 'qc-inspeksi', label: 'Quality Control (QC)', group: 'Regulatory Affairs', actions: ['view', 'create', 'update', 'approve', 'export'] },
@@ -133,6 +134,7 @@ function buildDefaultRoles(now: string): RoleDefinition[] {
       permissions: {
         overview: ['view', 'export'],
         website: ['view', 'create', 'update', 'publish', 'export'],
+        'master-database': ['view', 'create', 'update', 'delete', 'approve', 'export'],
         'ra-pjt': ['view', 'create', 'update', 'delete', 'approve', 'export'],
         'qa-mutu': ['view', 'create', 'update', 'approve', 'export'],
         'qc-inspeksi': ['view', 'create', 'update', 'approve', 'export'],
@@ -398,11 +400,29 @@ function buildDefaultRoles(now: string): RoleDefinition[] {
     auditor_internal: ['view', 'export'],
     karyawan: ['view', 'create', 'update', 'export']
   };
+  const masterDbDefaults: Partial<Record<string, PermissionAction[]>> = {
+    it_admin: ['view', 'create', 'update', 'approve', 'export'],
+    qa_manager: ['view', 'create', 'update', 'approve', 'export'],
+    qc_officer: ['view', 'create', 'update', 'export'],
+    kepala_gudang: ['view', 'create', 'update', 'approve', 'export'],
+    teknisi_elektromedik: ['view', 'create', 'update', 'export'],
+    manajer_produksi: ['view', 'create', 'update', 'approve', 'export'],
+    purchasing: ['view', 'create', 'update', 'approve', 'export'],
+    sales_manager: ['view', 'create', 'update', 'approve', 'export'],
+    sales_medrep: ['view', 'create', 'update', 'export'],
+    auditor_internal: ['view', 'export'],
+    hrd_manager: ['view', 'export'],
+    management: ['view', 'approve', 'export'],
+    karyawan: ['view', 'create', 'update', 'export']
+  };
   for (const role of roles) {
     const additions = permissions[role.id];
     if (additions) Object.assign(role.permissions, additions);
     if (!role.permissions['dokumen-internal'] && docInternalDefaults[role.id]) {
       role.permissions['dokumen-internal'] = [...docInternalDefaults[role.id]!];
+    }
+    if (!role.permissions['master-database'] && masterDbDefaults[role.id]) {
+      role.permissions['master-database'] = [...masterDbDefaults[role.id]!];
     }
   }
 
@@ -598,6 +618,18 @@ export class ServerRbacStore {
         if (defaultPermissions?.['dokumen-internal'] && !role.permissions?.['dokumen-internal']) {
           role.permissions = { ...role.permissions, 'dokumen-internal': [...defaultPermissions['dokumen-internal']] };
           rolesBackfilled = true;
+        }
+        if (!role.permissions?.['master-database']) {
+          const derivedMasterActions = defaultPermissions?.['master-database'] ?? Array.from(
+            new Set([
+              ...(role.permissions?.['product-catalog'] ?? []),
+              ...(role.permissions?.['dokumen-internal'] ?? [])
+            ])
+          ).filter((a) => a !== 'publish');
+          if (derivedMasterActions.length > 0) {
+            role.permissions = { ...role.permissions, 'master-database': [...derivedMasterActions] };
+            rolesBackfilled = true;
+          }
         }
         const hasWarehouseView = role.permissions?.['gudang-logistik']?.includes('view');
         for (const resource of ['gudang-penerimaan', 'gudang-mutasi'] as const) {

@@ -157,6 +157,20 @@ import {
 } from '../utils/dataOrigin';
 import { buatIdentitasSinkronisasi, HEADER_IDENTITAS_SYNC } from '../utils/identitasSinkronisasi';
 import { isFinanceSyncKey } from '../utils/financeArchive';
+import {
+  KUNCI_MASTER_AUDIT_LOGS,
+  KUNCI_MASTER_CODE_RULES,
+  KUNCI_MASTER_DB_COLLECTIONS,
+  KUNCI_MASTER_PRODUCT_OVERLAY,
+  buildDefaultCodeRules,
+  isMasterDbSyncKey
+} from '../utils/masterDatabase';
+import type {
+  GenericMasterRecord,
+  MasterAuditEntry,
+  MasterCodeFormatRule,
+  MasterProductErpOverlay
+} from '../types/masterDatabase';
 import { isProtectedCatalogOrWebsiteKey } from '../utils/purgeProtection';
 import { KUNCI_PENDING_MEDIA } from '../utils/websitePrimitives';
 import type { SesiLogin } from '../utils/autentikasi';
@@ -311,7 +325,7 @@ const IS_BROWSER_APP_RUNTIME =
 const LEGACY_RBAC_SYNC_KEYS = new Set(['rb_akun', 'rb_role']);
 const KUNCI_WEBSITE_OTORITATIF_SERVER = new Set(['website_draft', 'website_published', 'sales_website_rfq', 'purchase_order']);
 const dipertahankanSaatPurge = (key: string) =>
-  isProtectedCatalogOrWebsiteKey(key) || isFinanceSyncKey(key) ||
+  isProtectedCatalogOrWebsiteKey(key) || isFinanceSyncKey(key) || isMasterDbSyncKey(key) ||
   key === 'purchase_order' || key === 'pemasok' || key === 'gudang_penerimaan';
 
 function isLegacyRbacSyncKey(key: string): boolean {
@@ -5400,6 +5414,47 @@ export class AMSDatabaseManager {
     this.logAudit('Commercial — Product Catalog', 'Pembaruan master produk dan SKU', normal[0]?.id ?? 'PRODUCT-CATALOG');
   }
 
+  // --- Master Database (Enterprise Master Data Hub) ---
+  public getMasterProductOverlays(): Record<string, MasterProductErpOverlay> {
+    const raw = this.getJson<Record<string, MasterProductErpOverlay>>(KUNCI_MASTER_PRODUCT_OVERLAY);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  }
+
+  public saveMasterProductOverlays(overlays: Record<string, MasterProductErpOverlay>): void {
+    this.setJson(KUNCI_MASTER_PRODUCT_OVERLAY, overlays);
+  }
+
+  public getMasterDbCollections(): Record<string, GenericMasterRecord[]> | null {
+    const raw = this.getJson<Record<string, GenericMasterRecord[]>>(KUNCI_MASTER_DB_COLLECTIONS);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  }
+
+  public saveMasterDbCollections(collections: Record<string, GenericMasterRecord[]>): void {
+    this.setJson(KUNCI_MASTER_DB_COLLECTIONS, collections);
+  }
+
+  public getMasterCodeRules(): Record<string, MasterCodeFormatRule> {
+    const defaults = buildDefaultCodeRules();
+    const raw = this.getJson<Record<string, MasterCodeFormatRule>>(KUNCI_MASTER_CODE_RULES);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+    return { ...defaults, ...raw };
+  }
+
+  public saveMasterCodeRules(rules: Record<string, MasterCodeFormatRule>): void {
+    this.setJson(KUNCI_MASTER_CODE_RULES, rules);
+  }
+
+  public getMasterAuditLogs(): MasterAuditEntry[] {
+    const raw = this.getJson<MasterAuditEntry[]>(KUNCI_MASTER_AUDIT_LOGS);
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  public appendMasterAuditLog(entry: MasterAuditEntry): void {
+    const existing = this.getMasterAuditLogs();
+    const trimmed = [entry, ...existing].slice(0, 500);
+    this.setJson(KUNCI_MASTER_AUDIT_LOGS, trimmed);
+  }
+
   public getWebsiteDraft(): KonfigurasiSitus {
     const tersimpan = this.getJson<KonfigurasiSitus>('website_draft');
     const versiTersimpan = this.getJson<number>('website_content_v');
@@ -5667,6 +5722,9 @@ export class AMSDatabaseManager {
       'surat_pengaturan',
       'quotation_identitas_v1',
       'dokumen_internal_identitas_v1',
+      'master_product_overlay_v1',
+      'master_db_code_rules_v1',
+      'master_db_audit_logs_v1',
       'catalog_settings_v1'
     ]);
 
@@ -5674,6 +5732,11 @@ export class AMSDatabaseManager {
       if (skipKeys.has(def.key)) continue;
       if (def.key === 'product_catalog') {
         hasil[def.key] = this.getProdukKatalog();
+        continue;
+      }
+      if (def.key === 'master_db_collections_v1') {
+        const cols = this.getMasterDbCollections();
+        hasil[def.key] = cols ? Object.values(cols).flat() : [];
         continue;
       }
       if (def.key === 'website_draft') {

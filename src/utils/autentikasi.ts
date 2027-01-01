@@ -451,6 +451,13 @@ export function bolehAksesModul(
   resource: RbacResourceId
 ): boolean {
   if (isModulDiarsipkan(resource)) return false;
+  if (resource === 'master-database') {
+    return (
+      punyaIzin(sesi, 'master-database', 'view') ||
+      punyaIzin(sesi, 'dokumen-internal', 'view') ||
+      punyaIzin(sesi, 'product-catalog', 'view')
+    );
+  }
   return punyaIzin(sesi, resource, 'view');
 }
 

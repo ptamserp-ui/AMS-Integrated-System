@@ -25,15 +25,13 @@ const AnalitikSalesModule = lazy(() => import('./sales/AnalitikSalesModule'));
 const ListmonkModule = lazy(() => import('./sales/ListmonkModule'));
 const InternalCatalogModule = lazy(() => import('./sales/InternalCatalogModule'));
 const PortalCustomerModule = lazy(() => import('./sales/PortalCustomerModule'));
-const CustomerDatabaseModule = lazy(() => import('./sales/CustomerDatabaseModule'));
 const PromosiFocModule = lazy(() => import('./sales/PromosiFocModule'));
 
 export type SalesTab = 'crm' | 'customer-database' | 'tender' | 'sfa' | 'order' | 'portal-customer' | 'kampanye' | 'promosi-foc' | 'listmonk' | 'analitik' | 'katalog-internal';
 
-const TABS: { id: SalesTab; label: string; ikon: typeof Users }[] = [
+const TABS: { id: Exclude<SalesTab, 'customer-database'>; label: string; ikon: typeof Users }[] = [
   { id: 'analitik', label: 'Analitik & Dashboard (BI)', ikon: ChartColumn },
   { id: 'crm', label: 'CRM & Management Prospek', ikon: Users },
-  { id: 'customer-database', label: 'Customer Database', ikon: Database },
   { id: 'tender', label: 'Manajemen Tender & Kontrak (e-Katalog & LPSE)', ikon: Gavel },
   { id: 'sfa', label: 'Otomasi Sales Force (SFA)', ikon: MapPinned },
   { id: 'order', label: 'Manajemen Order & Penjualan', ikon: ShoppingCart },
@@ -49,18 +47,22 @@ export default function SalesModule({
   sesi,
   initialTab = 'order',
   onTabChange,
-  onBuatQuotationUntukPelanggan
+  onBuatQuotationUntukPelanggan,
+  onBukaMasterCustomer
 }: {
   currentRole: UserRole;
   sesi: SesiLogin;
   initialTab?: SalesTab;
   onTabChange?: (tab: SalesTab) => void;
   onBuatQuotationUntukPelanggan?: (pelanggan: PelangganB2B) => void;
+  onBukaMasterCustomer?: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<SalesTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<SalesTab>(
+    initialTab === 'customer-database' ? 'crm' : initialTab
+  );
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    setActiveTab(initialTab === 'customer-database' ? 'crm' : initialTab);
   }, [initialTab]);
 
   const pilihTab = (tab: SalesTab) => {
@@ -72,22 +74,37 @@ export default function SalesModule({
     <div className="space-y-6">
       {/* Title */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs no-print">
-        <div className="flex items-center gap-2">
-          <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">
-            Komersialisasi &amp; e-Katalog
-          </span>
-          <span className="text-xs text-slate-500">Etika Promosi Alkes Permenkes RI &amp; LKPP</span>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded text-xs font-bold bg-emerald-100 text-emerald-800">
+                Komersialisasi &amp; e-Katalog
+              </span>
+              <span className="text-xs text-slate-500">Etika Promosi Alkes Permenkes RI &amp; LKPP</span>
+            </div>
+            <h2 className="text-xl font-bold text-slate-900 mt-1">
+              Sales &amp; Marketing
+            </h2>
+          </div>
+          {onBukaMasterCustomer && (
+            <button
+              type="button"
+              onClick={onBukaMasterCustomer}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5" />
+              Buka Master Customer (Master Database)
+            </button>
+          )}
         </div>
-        <h2 className="text-xl font-bold text-slate-900 mt-1">
-          Sales &amp; Marketing
-        </h2>
         <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
           Distribusi alkes ke Rumah Sakit Pemerintah (LKPP), RS Swasta, dan Klinik dengan verifikasi etika promosi alkes oleh PJT (bebas dari klaim medis palsu) dan alokasi stok sistem FEFO sadar-kunci.
         </p>
         <p className="text-xs text-slate-500 mt-2 max-w-3xl leading-relaxed">
-          Cetak biru divisi komersial: 11 kelompok kerja — Analitik BI, CRM &amp; Prospek, Customer Database, Tender &amp; Kontrak, Otomasi Sales Force,
-          Manajemen Order, Portal Customer, Penyusun e-Brochure PDF, Kampanye &amp; Rebate, Promosi FOC &amp; Sales Kit, dan Newsletter &amp; Mailing List. Penerbitan Quotation resmi kini terintegrasi pada menu{' '}
-          <strong className="text-slate-700">Internal Document</strong> bersama seluruh formulir terkendali CDAKB.
+          Cetak biru divisi komersial: 10 kelompok kerja — Analitik BI, CRM &amp; Prospek, Tender &amp; Kontrak, Otomasi Sales Force,
+          Manajemen Order, Portal Customer, Penyusun e-Brochure PDF, Kampanye &amp; Rebate, Promosi FOC &amp; Sales Kit, dan Newsletter &amp; Mailing List. Pengelolaan data induk pelanggan kini dipusatkan pada menu utama{' '}
+          <strong className="text-slate-700">Master Database → Master Customer</strong>, dan penerbitan Quotation resmi terintegrasi pada{' '}
+          <strong className="text-slate-700">Master Database → Master Documents</strong>.
         </p>
         <p className="text-xs text-amber-800 mt-2 max-w-3xl leading-relaxed">
           RA/PJT, QA dan PMS diarsipkan. Product Catalog dan Purchasing tersedia di menu Operations.
@@ -124,9 +141,6 @@ export default function SalesModule({
         >
           {activeTab === 'crm' && (
             <CrmProspekModule onBuatQuotation={onBuatQuotationUntukPelanggan} />
-          )}
-          {activeTab === 'customer-database' && (
-            <CustomerDatabaseModule bolehUbah={punyaIzin(sesi, 'sales-marketing', 'update')} aktor={sesi.namaLengkap} />
           )}
           {activeTab === 'tender' && <TenderKontrakModule />}
           {activeTab === 'sfa' && <SalesForceModule />}

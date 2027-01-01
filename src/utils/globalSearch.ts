@@ -1,6 +1,7 @@
 import type { GudangTabId } from '../components/modules/operations/gudang/ui';
 import type { SalesTab } from '../components/modules/commercial/SalesModule';
 import type { ITSubTabId } from '../components/modules/supporting/ITModule';
+import type { MasterSubmenuId } from '../types/masterDatabase';
 import type { AksesEfektif, ModuleNavId, RbacResourceId } from '../types';
 import type { SesiLogin } from './autentikasi';
 import { bolehAksesModul } from './hakAkses';
@@ -18,6 +19,7 @@ export interface SearchCollectionMeta {
   itSubTab?: ITSubTabId;
   gudangTab?: GudangTabId;
   purchasingTab?: 'pemasok' | 'po';
+  masterSubmenu?: MasterSubmenuId;
 }
 
 export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
@@ -62,7 +64,7 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   { key: 'sales_promosi_foc', label: 'Konfigurasi Promosi FOC', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'promosi-foc' },
   { key: 'sales_rebate', label: 'Program Rebate', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'kampanye' },
   { key: 'sales_riwayat_bulanan', label: 'Riwayat Penjualan Bulanan', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'analitik' },
-  { key: 'quotation_riwayat_v1', label: 'Riwayat Quotation (Arsip Penawaran)', moduleId: 'dokumen-internal', moduleLabel: 'Internal Document' },
+  { key: 'quotation_riwayat_v1', label: 'Riwayat Quotation (Arsip Penawaran)', moduleId: 'master-database', moduleLabel: 'Master Database — Master Documents', masterSubmenu: 'master-documents' },
   { key: 'surat_daftar', label: 'Daftar Milis Newsletter', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'listmonk' },
   { key: 'surat_subscriber', label: 'Subscriber Newsletter', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'listmonk' },
   { key: 'surat_kampanye', label: 'Kampanye Newsletter', moduleId: 'sales-marketing', moduleLabel: 'Sales & Marketing', salesSubTab: 'listmonk' },
@@ -88,8 +90,9 @@ export const SEARCH_COLLECTION_META: readonly SearchCollectionMeta[] = [
   { key: 'hris_mcu', label: 'Rekam Medical Check-Up', moduleId: 'hrd-pelatihan', moduleLabel: 'HRD & General Affairs' },
   { key: 'hris_apd', label: 'Distribusi APD', moduleId: 'hrd-pelatihan', moduleLabel: 'HRD & General Affairs' },
 
-  // Internal Document, IT & Audit Trail
-  { key: 'dokumen_internal_v1', label: 'Internal Document (Quotation/MR/DO/PR/PO/NCR/CAPA)', moduleId: 'dokumen-internal', moduleLabel: 'Internal Document' },
+  // Master Database, Master Documents, IT & Audit Trail
+  { key: 'master_db_collections_v1', label: 'Master Database (Principal, Supplier, Customer, UOM, Brand)', moduleId: 'master-database', moduleLabel: 'Master Database', masterSubmenu: 'dashboard' },
+  { key: 'dokumen_internal_v1', label: 'Master Documents (Quotation/MR/DO/PR/PO/NCR/CAPA)', moduleId: 'master-database', moduleLabel: 'Master Database — Master Documents', masterSubmenu: 'master-documents' },
   { key: 'audit_trail', label: 'Jejak Audit Trail Sistem', moduleId: 'it-traceability', moduleLabel: 'IT & Traceability', extraResource: 'audit-trail', itSubTab: 'audit' },
 
   // Website CMS
@@ -203,6 +206,7 @@ export interface GlobalSearchResultItem {
   itSubTab?: ITSubTabId;
   gudangTab?: GudangTabId;
   purchasingTab?: 'pemasok' | 'po';
+  masterSubmenu?: MasterSubmenuId;
 }
 
 export interface GlobalSearchResponse {
@@ -431,7 +435,8 @@ export function executeRoleScopedSearch(params: {
           salesSubTab: meta.salesSubTab,
           itSubTab: meta.itSubTab,
           gudangTab: meta.gudangTab,
-          purchasingTab: meta.purchasingTab
+          purchasingTab: meta.purchasingTab,
+          masterSubmenu: meta.masterSubmenu
         });
       }
     }
