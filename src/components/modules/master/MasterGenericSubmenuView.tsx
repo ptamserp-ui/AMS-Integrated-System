@@ -42,6 +42,7 @@ import {
   validateGenericMasterRecord
 } from '../../../utils/masterDatabase';
 import { Modal, inputClass, labelClass } from '../../ui';
+import CustomerMigrationImportView from './CustomerMigrationImportView';
 
 interface MasterGenericSubmenuViewProps {
   definition: MasterSubmenuDefinition;
@@ -130,6 +131,7 @@ export default function MasterGenericSubmenuView({
   const [formWarnings, setFormWarnings] = useState<string[]>([]);
   const [detailRecord, setDetailRecord] = useState<GenericMasterRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [importProfile, setImportProfile] = useState<'standard' | 'customer-migration'>('standard');
   const [banner, setBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -273,6 +275,10 @@ export default function MasterGenericSubmenuView({
       approvedAt: approvalStatus === 'Approved' ? now : existing?.approvedAt,
       approvalStatus
     };
+    if (existing?.migrationNeedsReview) {
+      cleaned.migrationNeedsReview = false;
+      cleaned.migrationWarnings = '';
+    }
 
     const changes: MasterFieldChange[] = [];
     if (isCreate) {
@@ -331,6 +337,10 @@ export default function MasterGenericSubmenuView({
   };
 
   const handleArchiveOrRestore = (rec: GenericMasterRecord, nextStatus: MasterRecordStatus) => {
+    if (nextStatus === 'Active' && rec.migrationNeedsReview) {
+      setBanner({ tone: 'err', text: 'Lengkapi dan simpan data migrasi melalui Edit sebelum aktivasi.' });
+      return;
+    }
     const now = new Date().toISOString();
     const updated: GenericMasterRecord = {
       ...rec,
@@ -388,6 +398,10 @@ export default function MasterGenericSubmenuView({
   };
 
   const handleApprovalDecision = (rec: GenericMasterRecord, approved: boolean) => {
+    if (approved && rec.migrationNeedsReview) {
+      setBanner({ tone: 'err', text: 'Lengkapi dan simpan data migrasi melalui Edit sebelum persetujuan.' });
+      return;
+    }
     const now = new Date().toISOString();
     const nextApproval: MasterApprovalStatus = approved ? 'Approved' : 'Rejected';
     const updated: GenericMasterRecord = {
@@ -422,6 +436,10 @@ export default function MasterGenericSubmenuView({
 
   const handleBulkAction = (action: 'Active' | 'Inactive' | 'Archived' | 'Approve') => {
     if (selectedIds.size === 0) return;
+    if ((action === 'Active' || action === 'Approve') && records.some((rec) => selectedIds.has(rec.id) && rec.migrationNeedsReview)) {
+      setBanner({ tone: 'err', text: 'Lengkapi dan simpan data migrasi melalui Edit sebelum aktivasi/persetujuan.' });
+      return;
+    }
     const now = new Date().toISOString();
     const count = selectedIds.size;
     const nextList = records.map((rec) => {
@@ -1248,6 +1266,11 @@ export default function MasterGenericSubmenuView({
                 <StatusBadge status={detailRecord.status} />
                 <ApprovalBadge status={detailRecord.approvalStatus} />
               </div>
+              {detailRecord.migrationNeedsReview === true && (
+                <p className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  Migrasi belum lengkap — gunakan Edit untuk melengkapi data wajib. {String(detailRecord.migrationWarnings ?? '')}
+                </p>
+              )}
               {canApprove && detailRecord.approvalStatus === 'Pending Approval' && (
                 <div className="flex items-center gap-2">
                   <button
@@ -1332,10 +1355,34 @@ export default function MasterGenericSubmenuView({
       {importOpen && (
         <Modal
           judul={`Import Excel / CSV — ${definition.label}`}
-          keterangan="Unggah template Excel (.xls SpreadsheetML) atau CSV (.csv) dengan validasi kode unik otomatis."
+          keterangan="Pilih profil impor sesuai format sumber data."
           onClose={() => setImportOpen(false)}
         >
           <div className="space-y-4 text-xs">
+            {definition.id === 'customer-master' && (
+              <label className="block font-semibold">Profil impor
+                <select className="ml-2 rounded border p-2" value={importProfile}
+                  onChange={(e) => setImportProfile(e.target.value === 'customer-migration' ? 'customer-migration' : 'standard')}>
+                  <option value="standard">Template standar CSV / SpreadsheetML</option>
+                  <option value="customer-migration">CustomerMigrasiDraft (.xlsx) — CustomerMaster</option>
+                </select>
+              </label>
+            )}
+            {definition.id === 'customer-master' && importProfile === 'customer-migration' ? (
+              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate}
+                onImport={(nextRecords, fileName, count) => {
+                  onSaveRecords(nextRecords, {
+                    submenuId: definition.id, submenuLabel: definition.label,
+                    recordId: 'IMPORT', recordCode: `${count} baris`, recordName: fileName,
+                    action: 'IMPORT', actorName, actorRole,
+                    changes: [{ field: 'import', label: 'Migrasi CustomerMaster XLSX',
+                      oldValue: String(records.length), newValue: String(nextRecords.length) }]
+                  });
+                  setImportOpen(false);
+                  setBanner({ tone: 'ok', text: `${count} customer migrasi ditambahkan sebagai Inactive/Pending Approval dan diajukan ke sinkronisasi. Periksa status sinkronisasi dan reload sebelum verifikasi tersimpan di server.` });
+                }} />
+            ) : (
+            <>
             <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-blue-900">
               <p className="font-semibold">Panduan Import Master Data:</p>
               <ul className="mt-1 list-disc pl-4 space-y-1">
@@ -1369,6 +1416,8 @@ export default function MasterGenericSubmenuView({
                 <Upload className="h-3.5 w-3.5" /> Pilih File Excel / CSV untuk Diimpor
               </button>
             </div>
+            </>
+            )}
           </div>
         </Modal>
       )}

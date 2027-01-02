@@ -1,0 +1,71 @@
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import { buildCustomerMigrationPreview, readCustomerMigrationWorkbook, type CustomerMigrationRow } from '../../src/utils/customerMigrationImport';
+
+const headers = ['NO', 'KODE ', 'KODE BARU ', 'CUSTOMER SYSTEM', 'ALAMAT', 'KOTA/KABUPATEN', 'PROPINSI', 'KODE POS', 'JENIS', 'SECTOR', 'SALES 2026/PIC'];
+const row = (code: string, overrides: Record<string, string> = {}, rowNumber = 3): CustomerMigrationRow => ({
+  rowNumber,
+  values: { KODE: code, 'KODE BARU': 'kodepos-000n', 'CUSTOMER SYSTEM': 'Customer Uji',
+    ALAMAT: '0', 'KOTA/KABUPATEN': '', PROPINSI: 'Jawa Barat', 'KODE POS': '00123',
+    JENIS: 'APT', SECTOR: 'PVT', 'SALES 2026/PIC': 'TIM SALES', ...overrides }
+});
+
+describe('CustomerMaster XLSX migration', () => {
+  it('reads real XLSX bytes, locating headers after title and retaining Excel row numbers', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('CustomerMaster');
+    sheet.addRow(['End User, Area, Region, Teritory']);
+    sheet.addRow(headers);
+    sheet.addRow([1, 'APT/0001', 'kodepos-000n', 'Customer Uji', '', '', '', '00123', 'APT', 'PVT', 'TIM SALES']);
+    sheet.addRow([]);
+    sheet.addRow([2, 'APT/0002', '', 'Customer Kedua']);
+    const bytes = await workbook.xlsx.writeBuffer();
+    const parsed = await readCustomerMigrationWorkbook(new Uint8Array(bytes).buffer);
+    expect(parsed.map((item) => item.rowNumber)).toEqual([3, 5]);
+    expect(parsed[0].values.KODE).toBe('APT/0001');
+    expect(parsed[0].values['KODE POS']).toBe('00123');
+  });
+
+  it('rejects wrong sheet, missing headers and malformed XLSX', async () => {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('Other');
+    await expect(readCustomerMigrationWorkbook(new Uint8Array(await workbook.xlsx.writeBuffer()).buffer)).rejects.toThrow('CustomerMaster');
+    workbook.addWorksheet('CustomerMaster').addRow(['KODE', 'CUSTOMER SYSTEM']);
+    await expect(readCustomerMigrationWorkbook(new Uint8Array(await workbook.xlsx.writeBuffer()).buffer)).rejects.toThrow('Header');
+    await expect(readCustomerMigrationWorkbook(new ArrayBuffer(4))).rejects.toThrow();
+  });
+
+  it('preserves legacy codes and missing values without inventing PIC, phone or commercial data', () => {
+    const preview = buildCustomerMigrationPreview([row('APT/0001')], [], 'Operator');
+    const record = preview.records[0];
+    expect(record).toMatchObject({ code: 'APT/0001', customerCategory: 'Apotek',
+      status: 'Inactive', approvalStatus: 'Pending Approval', migrationNeedsReview: true,
+      migrationNewCode: 'kodepos-000n', billingAddress: '', city: '', postalCode: '00123', assignedSalesPerson: 'TIM SALES' });
+    expect(record.picName).toBeUndefined();
+    expect(record.phone).toBeUndefined();
+    expect(record.approvedBy).toBeUndefined();
+    expect(record.customerTaxStatus).toBeUndefined();
+    expect(record.migrationWarnings).toContain('Phone');
+  });
+
+  it('skips duplicate codes across file and existing records; rejection policy prevents batch import', () => {
+    const first = buildCustomerMigrationPreview([row('APT/0001')], [], 'Operator').records;
+    const rows = [row('apt/0001'), row('RS/02', { JENIS: 'RS', SECTOR: 'GVT' }, 4), row('rs/02', {}, 5), row('', {}, 6)];
+    const preview = buildCustomerMigrationPreview(rows, first, 'Operator');
+    expect(preview.total).toBe(4);
+    expect(preview.skipped).toBe(3);
+    expect(preview.records).toHaveLength(1);
+    expect(preview.records[0].customerCategory).toBe('Rumah Sakit Pemerintah');
+    expect(first[0].code).toBe('APT/0001');
+    expect(() => buildCustomerMigrationPreview(rows, first, 'Operator', 'reject')).toThrow('Baris 3');
+  });
+
+  it('keeps ambiguous categories and sales types unset and retains original classifications', () => {
+    const records = buildCustomerMigrationPreview([
+      row('X1', { JENIS: 'UNKNOWN', SECTOR: 'BUMN' }),
+      row('X2', { JENIS: 'PER', SECTOR: 'SUB' })
+    ], [], 'Operator').records;
+    expect(records[0]).toMatchObject({ customerCategory: '', customerType: '', migrationKind: 'UNKNOWN', migrationSector: 'BUMN' });
+    expect(records[1].customerType).toBe('Sub-Distributor Resmi');
+  });
+});

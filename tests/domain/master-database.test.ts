@@ -8,6 +8,7 @@ import { ALL_TABS, MAIN_MENU } from '../../src/components/layout/Navbar';
 import SalesModule from '../../src/components/modules/commercial/SalesModule';
 import MasterDatabaseModule from '../../src/components/modules/master/MasterDatabaseModule';
 import { AMSDatabaseManager } from '../../src/services/pocketbase';
+import { buildCustomerMigrationPreview } from '../../src/utils/customerMigrationImport';
 import {
   buildExcelSpreadsheetXml,
   buildUpdatedCatalogAndOverlay,
@@ -87,6 +88,21 @@ describe('MASTER DATABASE — Fase 1 (UI, Struktur Menu, CRUD, Validasi) & Fase 
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('mempertahankan customer migrasi dan metadata review setelah pembacaan ulang penyimpanan lokal', () => {
+    const preview = buildCustomerMigrationPreview([{
+      rowNumber: 3, values: { KODE: 'MIG/001', 'CUSTOMER SYSTEM': 'Customer Migrasi Uji',
+        JENIS: 'APT', SECTOR: 'PVT', 'KODE BARU': 'kodepos-000n' }
+    }], [], 'Operator');
+    const manager = new AMSDatabaseManager();
+    manager.saveMasterDbCollections({ 'customer-master': preview.records, 'customer-category': [] });
+    const reloaded = new AMSDatabaseManager().getMasterDbCollections();
+    expect(reloaded?.['customer-master']).toEqual(preview.records);
+    expect(reloaded?.['customer-master'][0]).toMatchObject({
+      code: 'MIG/001', status: 'Inactive', approvalStatus: 'Pending Approval', migrationNeedsReview: true
+    });
+    expect(reloaded?.['customer-category']).toEqual([]);
   });
 
   it('menempatkan Master Database di menu utama sejajar divisi lain dan memindahkan Internal Document menjadi Master Documents', () => {

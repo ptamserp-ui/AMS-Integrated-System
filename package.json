@@ -43,6 +43,7 @@
     "compression": "^1.8.2",
     "dotenv": "^17.2.3",
     "eslint": "^10.15.0",
+    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
@@ -57,6 +58,12 @@
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
     "ws": "^8.23.0"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    }
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",

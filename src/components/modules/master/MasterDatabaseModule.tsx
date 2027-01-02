@@ -427,6 +427,10 @@ export default function MasterDatabaseModule({
     const list = snapshot.collections[submenuId] ?? [];
     const target = list.find((r) => r.id === recordId);
     if (!target) return;
+    if (approved && target.migrationNeedsReview) {
+      window.alert('Lengkapi dan simpan data migrasi melalui Edit di Customer Master sebelum persetujuan.');
+      return;
+    }
     const def = getSubmenuDefinition(submenuId);
     handleSaveSubmenuRecords(
       submenuId,
