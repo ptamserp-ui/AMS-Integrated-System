@@ -1,4 +1,4 @@
-import type { GenericMasterRecord, MasterCodeFormatRule } from '../types/masterDatabase';
+import type { GenericMasterRecord, MasterCodeFormatRule, MasterFieldChange } from '../types/masterDatabase';
 import { buildDefaultCodeRules, generateNextUniqueCode, parseImportedSpreadsheetText, validateGenericMasterRecord } from './masterDatabase';
 import { MASTER_SUBMENU_DEFINITIONS } from './masterDatabaseSchemas';
 import {
@@ -28,10 +28,18 @@ export interface CustomerImportSheet {
 
 export interface CustomerMigrationPreview {
   records: GenericMasterRecord[];
+  updates: Array<{ record: GenericMasterRecord; changes: MasterFieldChange[] }>;
   issues: Array<{ rowNumber: number; code: string; message: string; sheetName?: string }>;
   skipped: number;
   total: number;
   nextSequenceAfter?: number;
+}
+
+export type CustomerDuplicatePolicy = 'fill-empty' | 'skip' | 'reject';
+
+export function applyCustomerMigrationPreview(preview: CustomerMigrationPreview, existing: GenericMasterRecord[]): GenericMasterRecord[] {
+  const updates = new Map(preview.updates.map((update) => [update.record.id, update.record]));
+  return [...preview.records, ...existing.map((record) => updates.get(record.id) ?? record)];
 }
 
 class UnrecognizedCustomerLayoutError extends Error {}
@@ -218,7 +226,7 @@ export async function readCustomerMigrationWorkbook(data: ArrayBuffer): Promise<
 }
 
 export async function readCustomerImportFile(
-  file: File, onProgress?: (progress: SpreadsheetReadProgress) => void
+  file: File, onProgress?: (progress: SpreadsheetReadProgress) => void, profile: 'auto' | 'preview' = 'auto'
 ): Promise<
   | { profile: 'standard'; rows: Array<Record<string, string>> }
   | { profile: 'customer-migration'; rows: CustomerMigrationRow[]; mapping?: CustomerColumnMapping; sheets?: CustomerImportSheet[] }
@@ -230,7 +238,7 @@ export async function readCustomerImportFile(
     const workbook = read(new TextDecoder().decode(data), { type: 'string', raw: true });
     const matrix = await readWorkbookWorksheetRows(workbook);
     const mapped = mapCustomerRows(matrix);
-    if (mapped.standard) {
+    if (mapped.standard && profile === 'auto') {
       return { profile: 'standard', rows: parseImportedSpreadsheetText(new TextDecoder().decode(data)) };
     }
     return { profile: 'customer-migration', rows: mapped.rows, mapping: mapped.mapping };
@@ -264,7 +272,7 @@ export async function readCustomerImportFile(
     const mapping = !legacy || [...mapped.mapping.columns.map((column) => column.source), ...mapped.mapping.unmapped]
       .some((label) => !legacyLabels.has(normalizeHeader(label))) ? mapped.mapping : undefined;
     if (workbook.SheetNames.length === 1) {
-      return mapped.standard && !legacy
+      return mapped.standard && !legacy && profile === 'auto'
         ? { profile: 'standard', rows: spreadsheetRowsToRecords(matrix) }
         : { profile: 'customer-migration', rows, ...(mapping ? { mapping } : {}) };
     }
@@ -309,15 +317,28 @@ export function buildCustomerMigrationPreview(
   rows: CustomerMigrationRow[],
   existing: GenericMasterRecord[],
   actorName: string,
-  duplicatePolicy: 'skip' | 'reject' = 'skip',
+  duplicatePolicy: CustomerDuplicatePolicy = 'skip',
   now = new Date().toISOString(),
   codeRule: MasterCodeFormatRule = buildDefaultCodeRules()['customer-master']
 ): CustomerMigrationPreview {
   const definition = customerDefinition();
   const knownCodes = new Set(existing.map((record) => normalize(record.code)));
   const knownIdentities = new Set(existing.map((record) => customerIdentity(record.name, record.email, record.phone)));
+  const byCode = new Map<string, Map<string, GenericMasterRecord>>();
+  const indexRecord = (record: GenericMasterRecord) => {
+    for (const value of [record.code, String(record.legacyCustomerCode ?? '')]) {
+      const key = normalize(value);
+      if (!key) continue;
+      const matches = byCode.get(key) ?? new Map<string, GenericMasterRecord>();
+      matches.set(record.id, record);
+      byCode.set(key, matches);
+    }
+  };
+  existing.forEach(indexRecord);
+  if (duplicatePolicy === 'fill-empty') byCode.forEach((_, code) => knownCodes.add(code));
+  const existingIds = new Set(existing.map((record) => record.id));
   let nextSequence = codeRule.nextSequence;
-  const result: CustomerMigrationPreview = { records: [], issues: [], skipped: 0, total: rows.length };
+  const result: CustomerMigrationPreview = { records: [], updates: [], issues: [], skipped: 0, total: rows.length };
   const categories: Record<string, string> = {
     APT: 'Apotek', KLI: 'Klinik', PKM: 'Puskesmas', LAB: 'Laboratorium',
     TOK: 'Toko Alat Kesehatan', DK: 'Institusi Pemerintah', INS: 'Institusi Pemerintah',
@@ -330,7 +351,9 @@ export function buildCustomerMigrationPreview(
     const autoCode = values.migrationAutoCode === 'true';
     const identity = customerIdentity(name, values.email, values.phone);
     const duplicateIdentity = autoCode && knownIdentities.has(identity);
-    if ((!code && !autoCode) || !name || (code && knownCodes.has(normalize(code))) || duplicateIdentity) {
+    const matches = code ? [...(byCode.get(normalize(code))?.values() ?? [])] : [];
+    const duplicateCode = code && (knownCodes.has(normalize(code)) || (duplicatePolicy === 'fill-empty' && matches.length > 0));
+    if ((!code && !autoCode) || !name || (duplicateCode && duplicatePolicy !== 'fill-empty') || duplicateIdentity) {
       const message = !name || (!code && !autoCode) ? 'KODE dan CUSTOMER SYSTEM wajib diisi.'
         : duplicateIdentity ? 'Identitas nama + email + telepon duplikat; data lama/baris pertama dipertahankan.'
           : 'Kode duplikat; data lama/baris pertama dipertahankan.';
@@ -387,6 +410,63 @@ export function buildCustomerMigrationPreview(
       if (!values.billingAddress?.trim()) record.billingAddress = cleanOptional(values.ALAMAT);
       if (!values.shippingAddress?.trim()) record.shippingAddress = cleanOptional(values.ALAMAT);
     }
+    if (duplicatePolicy === 'fill-empty' && matches.length) {
+      const target = matches.length === 1 ? matches[0] : undefined;
+      if (!target || normalize(target.name) !== normalize(name)) {
+        result.issues.push({ rowNumber, code, sheetName, message: [
+          target ? 'Kode sama tetapi nama berbeda; tidak digabung.' : 'Kode cocok dengan beberapa customer; tidak digabung.',
+          values.migrationSourceWarning
+        ].filter(Boolean).join(' ') });
+        result.skipped += 1;
+        continue;
+      }
+      const merged = { ...target };
+      const changes: MasterFieldChange[] = [];
+      const notices: string[] = [];
+      for (const field of definition.fields) {
+        const oldValue = target[field.key];
+        const newValue = record[field.key];
+        const zeroIsEmpty = ['province', 'city', 'postalCode', 'billingAddress', 'shippingAddress'].includes(field.key);
+        const empty = (value: unknown) => value == null || String(value).trim() === '' || (zeroIsEmpty && String(value).trim() === '0');
+        if (empty(newValue)) continue;
+        if (!empty(oldValue)) {
+          if (normalize(String(oldValue)) !== normalize(String(newValue))) notices.push(`${field.label}: nilai terisi dipertahankan.`);
+          continue;
+        }
+        if ((field.options && !field.options.includes(String(newValue)))
+          || ((field.type === 'number' || field.type === 'currency') && (!Number.isFinite(Number(newValue)) || Number(newValue) < 0))
+          || (field.key === 'email' && !validEmail(String(newValue)))
+          || (field.key === 'phone' && !validPhone(String(newValue)))) {
+          notices.push(`${field.label}: nilai sumber tidak valid/belum dikenali; tidak diisikan.`);
+          continue;
+        }
+        merged[field.key] = newValue;
+        changes.push({ field: field.key, label: field.label, oldValue: String(oldValue ?? ''), newValue: String(newValue) });
+      }
+      if (changes.length) {
+        merged.modifiedBy = actorName;
+        merged.modifiedAt = now;
+        if (existingIds.has(target.id)) {
+          const previous = result.updates.find((update) => update.record.id === target.id);
+          if (previous) {
+            previous.record = merged;
+            previous.changes.push(...changes);
+          } else result.updates.push({ record: merged, changes });
+        } else {
+          const index = result.records.findIndex((item) => item.id === target.id);
+          result.records[index] = merged;
+        }
+        indexRecord(merged);
+        knownIdentities.add(customerIdentity(merged.name, merged.email, merged.phone));
+        notices.unshift(`Kolom kosong dilengkapi: ${changes.map((change) => change.label).join(', ')}.`);
+      } else {
+        result.skipped += 1;
+        notices.unshift('Tidak ada kolom kosong yang dapat dilengkapi; data dipertahankan.');
+      }
+      if (values.migrationSourceWarning) notices.push(values.migrationSourceWarning);
+      result.issues.push({ rowNumber, code, sheetName, message: notices.join(' ') });
+      continue;
+    }
     const validation = validateGenericMasterRecord(definition, record, [...existing, ...result.records]);
     const warnings = [...validation.errors];
     if (record.phone && !validPhone(String(record.phone))) warnings.push('Phone berisi format/karakter yang tidak dikenali; nilai asli dipertahankan untuk review, tanpa menebak nomor.');
@@ -403,6 +483,7 @@ export function buildCustomerMigrationPreview(
     record.migrationWarnings = warnings.join(' ');
     if (warnings.length) result.issues.push({ rowNumber, code, message: warnings.join(' '), sheetName });
     result.records.push(record);
+    indexRecord(record);
     knownCodes.add(normalize(code));
     knownIdentities.add(identity);
   }

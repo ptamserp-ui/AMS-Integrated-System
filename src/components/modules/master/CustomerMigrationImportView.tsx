@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import type { GenericMasterRecord, MasterCodeFormatRule } from '../../../types/masterDatabase';
 import {
+  applyCustomerMigrationPreview,
   buildCustomerMigrationPreview,
   readCustomerImportFile,
   type CustomerColumnMapping,
   type CustomerImportSheet,
-  type CustomerMigrationRow
+  type CustomerMigrationRow,
+  type CustomerDuplicatePolicy,
+  type CustomerMigrationPreview
 } from '../../../utils/customerMigrationImport';
 import { SPREADSHEET_FILE_ACCEPT, EXCEL_FORMAT_LABEL } from '../../../utils/spreadsheetImport';
 import ExcelImportProgress, { type ExcelImportProgressState } from './ExcelImportProgress';
@@ -14,18 +17,20 @@ interface Props {
   records: GenericMasterRecord[];
   actorName: string;
   canCreate: boolean;
+  canUpdate?: boolean;
   codeRule: MasterCodeFormatRule;
   source?: { rows: CustomerMigrationRow[]; fileName: string; size: number; mapping?: CustomerColumnMapping; sheets?: CustomerImportSheet[] } | null;
   onProgress?: (progress: ExcelImportProgressState) => void;
-  onImport: (records: GenericMasterRecord[], fileName: string, count: number, nextSequenceAfter?: number) => void | Promise<void>;
+  onImport: (records: GenericMasterRecord[], fileName: string, count: number, nextSequenceAfter?: number,
+    updates?: CustomerMigrationPreview['updates']) => void | Promise<void>;
 }
 
-export default function CustomerMigrationImportView({ records, actorName, canCreate, codeRule, source, onProgress, onImport }: Props) {
+export default function CustomerMigrationImportView({ records, actorName, canCreate, canUpdate = false, codeRule, source, onProgress, onImport }: Props) {
   const [rows, setRows] = useState<CustomerMigrationRow[]>(source?.rows ?? []);
   const [fileName, setFileName] = useState(source?.fileName ?? '');
   const [mapping, setMapping] = useState<CustomerColumnMapping | undefined>(source?.mapping);
   const [sheets, setSheets] = useState<CustomerImportSheet[] | undefined>(source?.sheets);
-  const [policy, setPolicy] = useState<'skip' | 'reject'>('skip');
+  const [policy, setPolicy] = useState<CustomerDuplicatePolicy>('fill-empty');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<ExcelImportProgressState | null>(source
@@ -77,7 +82,7 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
           KOTA/KABUPATEN → City; PROPINSI → Province; KODE POS → Postal Code;
           JENIS → Category; SECTOR → Group; SALES 2026/PIC → Assigned Sales Person.</p>}
         <p className="mt-2">KODE BARU hanya disimpan sebagai referensi, bukan kode customer.
-          Semua hasil migrasi Inactive / Pending Approval. Telepon, PIC customer, pajak, termin,
+          Customer baru Inactive / Pending Approval; pembaruan mempertahankan ID, kode, status dan persetujuan lama. Telepon, PIC customer, pajak, termin,
           limit kredit, dan wilayah yang kosong harus dilengkapi melalui Edit sebelum aktivasi/persetujuan.
           JENIS/SECTOR asli dipertahankan; kategori atau nilai yang belum dikenal dilaporkan untuk ditinjau.</p>
         <p className="mt-2">Seluruh sheet data customer diproses; sheet kosong, konfigurasi, atau pola tidak dikenal dilaporkan sebagai dilewati.
@@ -87,6 +92,14 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
           Baris berkode otomatis dengan kombinasi nama, email, dan telepon yang sama dilewati, termasuk antar-sheet dan impor ulang.
           Pratinjau tidak menyimpan data atau mengubah urutan kode.</p>
       </div>
+      {preview?.result && preview.result.updates.length > 0 && <details open>
+        <summary>{preview.result.updates.length} customer lama dilengkapi · {preview.result.updates.reduce((count, update) => count + update.changes.length, 0)} kolom</summary>
+        <ul className="max-h-60 overflow-auto rounded border p-2">{preview.result.updates.map(({ record, changes }) => (
+          <li key={record.id}>{record.code} — {record.name}
+            <ul>{changes.map((change) => <li key={change.field}>{change.label}: {change.oldValue || '(kosong)'} → {change.newValue}</li>)}</ul>
+          </li>
+        ))}</ul>
+      </details>}
       {(mapping || sheets) && preview?.result && <details>
         <summary>Rincian kontak dan alamat hasil pemetaan (maksimal 50 baris)</summary>
         <div className="max-h-60 overflow-auto rounded border">
@@ -102,11 +115,16 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
         Penanganan kode / identitas duplikat
         <select className="ml-2 rounded border p-2" value={policy}
           disabled={loading}
-          onChange={(event) => setPolicy(event.target.value === 'reject' ? 'reject' : 'skip')}>
+          onChange={(event) => setPolicy(event.target.value === 'reject' ? 'reject' : event.target.value === 'skip' ? 'skip' : 'fill-empty')}>
+          <option value="fill-empty">Lengkapi kolom kosong otomatis (kode dan nama sama)</option>
           <option value="skip">Lewati duplikat (pertahankan data lama/baris pertama)</option>
           <option value="reject">Tolak seluruh impor jika ada duplikat</option>
         </select>
       </label>
+      <p>Kode (termasuk kode legacy) dan nama dicocokkan tanpa membedakan kapital/spasi. Nama saja tidak cukup.
+        Kode ambigu atau nama berbeda dilewati dan dilaporkan. Nilai terisi tidak ditimpa;
+        0 hanya dianggap kosong untuk alamat/wilayah/kode pos, bukan limit kredit. “blm transaksi” tetap dipertahankan.
+        Pembaruan memerlukan izin edit; customer tanpa kecocokan dibuat sebagai draf baru.</p>
       <input type="file" accept={SPREADSHEET_FILE_ACCEPT} disabled={loading || !canCreate} onChange={async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';
@@ -123,7 +141,7 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
           const parsed = await readCustomerImportFile(file, (next) => {
             fileProgress = { fileName: next.fileName, loaded: next.loaded, total: next.total };
             updateProgress(next);
-          });
+          }, 'preview');
           if (parsed.profile === 'standard') throw new Error('Template standar terdeteksi. Pilih profil Deteksi otomatis / Template standar untuk mengimpor file ini.');
           setRows(parsed.rows);
           setMapping(parsed.mapping);
@@ -141,7 +159,7 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
       {(error || preview?.error) && <p role="alert" className="text-red-700">{error || preview?.error}</p>}
       {preview?.result && (
         <>
-          <p className="font-semibold">{preview.result.total} baris dibaca · {preview.result.records.length} siap dimigrasi · {preview.result.skipped} dilewati</p>
+          <p className="font-semibold">{preview.result.total} baris dibaca · {preview.result.records.length} customer baru · {preview.result.updates.length} customer diperbarui · {preview.result.skipped} dilewati</p>
           <div className="max-h-60 overflow-auto rounded border">
             <table className="w-full text-left">
               <thead><tr>{['Sheet', 'Baris', 'Kode', 'Customer', 'Kategori', 'Kota'].map((title) => <th key={title} className="p-2">{title}</th>)}</tr></thead>
@@ -151,13 +169,15 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
               ))}</tbody>
             </table>
           </div>
-          <p>Pratinjau menampilkan maksimal 50 baris; konfirmasi mengajukan seluruh baris yang disiapkan sebagai Inactive/Pending Approval.</p>
+          <p>Pratinjau customer baru menampilkan maksimal 50 baris; konfirmasi mengajukan customer baru dan seluruh pembaruan yang dirinci di atas.</p>
+          {preview.result.updates.length > 0 && !canUpdate && <p role="alert" className="text-red-700">Izin edit diperlukan untuk melengkapi customer lama. Pilih Lewati duplikat untuk mengimpor hanya customer baru.</p>}
           <details><summary>{preview.result.issues.length} baris membutuhkan perhatian (lihat semua)</summary>
             <ul className="max-h-60 overflow-auto space-y-1">{preview.result.issues.map((issue, index) => (
               <li key={index}>{issue.sheetName && `${issue.sheetName}, `}Baris {issue.rowNumber} — {issue.code}: {issue.message}</li>
             ))}</ul>
           </details>
-          <button type="button" disabled={!canCreate || loading || !preview.result.records.length}
+          <button type="button" disabled={!canCreate || loading || (!preview.result.records.length && !preview.result.updates.length)
+            || (preview.result.updates.length > 0 && !canUpdate)}
             className="rounded-xl bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
             onClick={async () => {
               setLoading(true);
@@ -166,10 +186,11 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
                 updateProgress({ fileName, loaded: progress?.loaded ?? 0, total: progress?.total ?? 0, phase: 'submitting' });
                 await new Promise<void>((resolve) => setTimeout(resolve, 0));
                 const current = buildCustomerMigrationPreview(rows, records, actorName, policy, new Date().toISOString(), codeRule);
-                if (!current.records.length) throw new Error('Tidak ada baris baru yang dapat diimpor.');
-                await onImport([...current.records, ...records], fileName, current.records.length, current.nextSequenceAfter);
+                if (!current.records.length && !current.updates.length) throw new Error('Tidak ada customer baru atau kolom kosong yang dapat dilengkapi.');
+                if (current.updates.length && !canUpdate) throw new Error('Izin edit diperlukan untuk melengkapi customer lama.');
+                await onImport(applyCustomerMigrationPreview(current, records), fileName, current.records.length, current.nextSequenceAfter, current.updates);
                 updateProgress({ fileName, loaded: progress?.loaded ?? 0, total: progress?.total ?? 0,
-                  phase: 'queued', message: `${current.records.length} customer diajukan; ${current.skipped} baris dilewati. Ini bukan konfirmasi tersimpan di server.` });
+                  phase: 'queued', message: `${current.records.length} customer baru dan ${current.updates.length} pembaruan diajukan; ${current.skipped} baris dilewati. Ini bukan konfirmasi tersimpan di server.` });
               } catch (cause) {
                 const message = cause instanceof Error ? cause.message : 'Penyimpanan migrasi gagal.';
                 setError(message);

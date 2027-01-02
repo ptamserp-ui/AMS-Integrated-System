@@ -1413,23 +1413,26 @@ export default function MasterGenericSubmenuView({
                     setImportProfile(e.target.value === 'customer-migration' ? 'customer-migration' : 'standard');
                   }}>
                   <option value="standard">Deteksi otomatis / Template standar Excel / CSV</option>
-                  <option value="customer-migration">Pratinjau migrasi / CustomerMigrasiDraft / Pemetaan otomatis</option>
+                  <option value="customer-migration">Pratinjau / Lengkapi kolom kosong / Pemetaan otomatis</option>
                 </select>
               </label>
             )}
             {definition.id === 'customer-master' && importProfile === 'customer-migration' ? (
-              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate} codeRule={codeRule} source={migrationSource}
+              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate} canUpdate={canUpdate} codeRule={codeRule} source={migrationSource}
                 onProgress={setImportProgress}
-                onImport={(nextRecords, fileName, count, nextSequenceAfter) => {
+                onImport={(nextRecords, fileName, count, nextSequenceAfter, updates = []) => {
                   onSaveRecords(nextRecords, {
                     submenuId: definition.id, submenuLabel: definition.label,
                     recordId: 'IMPORT', recordCode: `${count} baris`, recordName: fileName,
                     action: 'IMPORT', actorName, actorRole,
                     changes: [{ field: 'import', label: 'Migrasi CustomerMaster Excel',
-                      oldValue: String(records.length), newValue: String(nextRecords.length) }]
+                      oldValue: String(records.length), newValue: String(nextRecords.length) },
+                      ...updates.flatMap(({ record, changes }) => changes.map((change) => ({
+                        ...change, field: `${record.id}.${change.field}`, label: `${record.code} — ${change.label}`
+                      })))]
                   }, nextSequenceAfter);
                   setImportOpen(false);
-                  setBanner({ tone: 'ok', text: `${count} customer migrasi ditambahkan sebagai Inactive/Pending Approval dan diajukan ke sinkronisasi. Periksa status sinkronisasi dan reload sebelum verifikasi tersimpan di server.` });
+                  setBanner({ tone: 'ok', text: `${count} customer baru (Inactive/Pending Approval) dan ${updates.length} customer lama dilengkapi, diajukan ke sinkronisasi. Periksa status sinkronisasi dan reload sebelum verifikasi tersimpan di server.` });
                 }} />
             ) : (
             <>
@@ -1442,7 +1445,7 @@ export default function MasterGenericSubmenuView({
                 {definition.id === 'customer-master' && <li>Pola enam kolom tanpa header: A kode, B nama, C alamat tagihan, D alamat pengiriman, E kota/provinsi dipisahkan koma, F sales. Pola dan isi diperiksa sebelum membuka pratinjau; pola lain yang ambigu ditolak, bukan ditebak.</li>}
                 <li>Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; {definition.id === 'customer-master' ? 'seluruh sheet diperiksa, hasil dan alasan sheet dilewati ditampilkan' : 'sheet pertama dibaca'}; macro tidak dijalankan.</li>
                 <li>{definition.id === 'customer-master' ? 'Pada template standar, jika' : 'Jika'} kolom <strong>{definition.codeFieldLabel}</strong> dikosongkan, sistem menerbitkan kode unik otomatis sesuai aturan prefix ({codeRule.prefix}).{definition.id === 'customer-master' && ' Pada impor fleksibel, kode otomatis hanya jika kolom kode tidak ada; kode sumber kosong/error tetap dilewati. Kontak individu tanpa kode dideduplikasi berdasarkan nama + email + telepon, termasuk antar-sheet dan impor ulang.'}</li>
-                <li>{definition.id === 'customer-master' ? 'Impor fleksibel melewati kode/identitas duplikat dan nama/kode sumber kosong. Field lain yang belum lengkap dilaporkan dan harus dilengkapi melalui Edit sebelum aktivasi/persetujuan.' : 'Baris dengan duplikasi kode atau field wajib kosong akan ditolak secara aman tanpa merusak data valid.'}</li>
+                <li>{definition.id === 'customer-master' ? 'Impor fleksibel secara default melengkapi kolom kosong jika kode dan nama sama; nilai terisi dipertahankan dan pembaruan memerlukan izin edit. Konflik nama/kode ambigu serta nama/kode sumber kosong dilewati dan dilaporkan. Mode Lewati/Tolak duplikat tetap tersedia. Untuk melengkapi data dari template standar, pilih profil Pratinjau / Lengkapi kolom kosong; deteksi otomatis template standar mempertahankan validasi semula.' : 'Baris dengan duplikasi kode atau field wajib kosong akan ditolak secara aman tanpa merusak data valid.'}</li>
               </ul>
             </div>
 

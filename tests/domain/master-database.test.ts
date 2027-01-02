@@ -10,7 +10,7 @@ import MasterDatabaseModule from '../../src/components/modules/master/MasterData
 import { AMSDatabaseManager } from '../../src/services/pocketbase';
 import { utils as spreadsheetUtils, write as writeSpreadsheet, type BookType } from 'xlsx';
 import { readImportedSpreadsheetFile, readSpreadsheetFileBuffer, type SpreadsheetReadProgress } from '../../src/utils/spreadsheetImport';
-import { buildCustomerMigrationPreview } from '../../src/utils/customerMigrationImport';
+import { applyCustomerMigrationPreview, buildCustomerMigrationPreview } from '../../src/utils/customerMigrationImport';
 import {
   buildExcelSpreadsheetXml,
   buildUpdatedCatalogAndOverlay,
@@ -201,6 +201,23 @@ describe('MASTER DATABASE — Fase 1 (UI, Struktur Menu, CRUD, Validasi) & Fase 
       code: 'MIG/001', status: 'Inactive', approvalStatus: 'Pending Approval', migrationNeedsReview: true
     });
     expect(reloaded?.['customer-category']).toEqual([]);
+  });
+
+  it('menyimpan pelengkapan customer pada ID lama tanpa duplikat setelah reload dan impor ulang', () => {
+    const rows = [{ rowNumber: 3, values: { KODE: 'MIG/001', 'CUSTOMER SYSTEM': 'Customer Migrasi Uji' } }];
+    const existing = buildCustomerMigrationPreview(rows, [], 'Creator').records;
+    const incoming = [{ ...rows[0], values: { ...rows[0].values, ALAMAT: 'Jalan Uji', phone: '08123456789' } }];
+    const preview = buildCustomerMigrationPreview(incoming, existing, 'Editor', 'fill-empty');
+    expect(preview.updates).toHaveLength(1);
+    new AMSDatabaseManager().saveMasterDbCollections({ 'customer-master': applyCustomerMigrationPreview(preview, existing) });
+    const reloaded = new AMSDatabaseManager().getMasterDbCollections()?.['customer-master'];
+    expect(reloaded).toHaveLength(1);
+    expect(reloaded?.[0]).toMatchObject({ id: existing[0].id, code: 'MIG/001', createdBy: 'Creator',
+      modifiedBy: 'Editor', status: 'Inactive', approvalStatus: 'Pending Approval',
+      billingAddress: 'Jalan Uji', shippingAddress: 'Jalan Uji', phone: '08123456789' });
+    const repeat = buildCustomerMigrationPreview(incoming, reloaded ?? [], 'Editor', 'fill-empty');
+    expect(repeat.records).toHaveLength(0);
+    expect(repeat.updates).toHaveLength(0);
   });
 
   it('menempatkan Master Database di menu utama sejajar divisi lain dan memindahkan Internal Document menjadi Master Documents', () => {

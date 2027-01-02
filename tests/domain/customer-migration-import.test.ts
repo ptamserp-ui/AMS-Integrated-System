@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import CustomerMigrationImportView from '../../src/components/modules/master/CustomerMigrationImportView';
-import { buildCustomerMigrationPreview, readCustomerImportFile, readCustomerMigrationWorkbook, type CustomerMigrationRow } from '../../src/utils/customerMigrationImport';
+import { applyCustomerMigrationPreview, buildCustomerMigrationPreview, readCustomerImportFile, readCustomerMigrationWorkbook, type CustomerMigrationRow } from '../../src/utils/customerMigrationImport';
 import { buildDefaultCodeRules } from '../../src/utils/masterDatabase';
 import type { MasterCodeFormatRule } from '../../src/types/masterDatabase';
 
@@ -474,6 +474,124 @@ describe('CustomerMaster Excel migration', () => {
     expect(preview.records[0].customerCategory).toBe('Rumah Sakit Pemerintah');
     expect(first[0].code).toBe('APT/0001');
     expect(() => buildCustomerMigrationPreview(rows, first, 'Operator', 'reject')).toThrow('Baris 3');
+  });
+
+  it('fills only empty business fields, preserves identity/approval and is idempotent after applying updates', () => {
+    const existing = buildCustomerMigrationPreview([row('APT/0001')], [], 'Creator').records;
+    Object.assign(existing[0], { code: 'CUST-0001', legacyCustomerCode: 'APT/0001', status: 'Active',
+      approvalStatus: 'Approved', approvedBy: 'Approver', approvedAt: '2026-12-01', city: '0',
+      postalCode: null, creditLimit: 0, assignedSalesPerson: 'blm transaksi' });
+    const before = structuredClone(existing);
+    const rows = [row(' apt/0001 ', { 'CUSTOMER SYSTEM': ' customer   uji ', ALAMAT: 'Jalan Uji',
+      'KOTA/KABUPATEN': 'Bandung', PROPINSI: 'Jawa Timur', 'KODE POS': '00123', creditLimit: '500000',
+      phone: '08123456789', email: 'uji@example.test' })];
+    const preview = buildCustomerMigrationPreview(rows, existing, 'Editor', 'fill-empty', '2027-01-02T00:00:00Z');
+    expect(preview.records).toHaveLength(0);
+    expect(preview.updates).toHaveLength(1);
+    expect(existing).toEqual(before);
+    const persisted = JSON.parse(JSON.stringify(applyCustomerMigrationPreview(preview, existing)));
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0]).toMatchObject({ id: existing[0].id, code: 'CUST-0001', name: 'Customer Uji',
+      createdBy: 'Creator', createdAt: existing[0].createdAt, status: 'Active', approvalStatus: 'Approved',
+      approvedBy: 'Approver', approvedAt: '2026-12-01', modifiedBy: 'Editor', modifiedAt: '2027-01-02T00:00:00Z',
+      city: 'Bandung', postalCode: '00123', billingAddress: 'Jalan Uji', shippingAddress: 'Jalan Uji',
+      province: 'Jawa Barat', creditLimit: 0, assignedSalesPerson: 'blm transaksi',
+      phone: '08123456789', email: 'uji@example.test' });
+    expect(preview.updates[0].changes).toContainEqual({ field: 'city', label: 'City', oldValue: '0', newValue: 'Bandung' });
+    expect(preview.issues.some((issue) => issue.message.includes('nilai terisi dipertahankan'))).toBe(true);
+    const repeat = buildCustomerMigrationPreview(rows, persisted, 'Editor', 'fill-empty');
+    expect(repeat.records).toHaveLength(0);
+    expect(repeat.updates).toHaveLength(0);
+    expect(repeat.skipped).toBe(1);
+    expect(repeat.nextSequenceAfter).toBeUndefined();
+  });
+
+  it('refuses conflicting names, ambiguous codes and invalid source values without fuzzy name matching', () => {
+    const existing = buildCustomerMigrationPreview([row('APT/0001'), row('APT/0002')], [], 'Creator').records;
+    const conflict = buildCustomerMigrationPreview([row('APT/0001', { 'CUSTOMER SYSTEM': 'Customer Berbeda', ALAMAT: 'Alamat Baru' })],
+      existing, 'Editor', 'fill-empty');
+    expect(conflict.updates).toHaveLength(0);
+    expect(conflict.skipped).toBe(1);
+    expect(conflict.issues[0].message).toContain('nama berbeda');
+    const ambiguous = buildCustomerMigrationPreview([row('APT/0001', { ALAMAT: 'Alamat Baru' })],
+      [existing[0], { ...existing[1], legacyCustomerCode: 'APT/0001' }], 'Editor', 'fill-empty');
+    expect(ambiguous.updates).toHaveLength(0);
+    expect(ambiguous.issues[0].message).toContain('beberapa customer');
+    const invalid = buildCustomerMigrationPreview([row('APT/0001', { phone: '??', email: 'bukan-email',
+      creditLimit: 'abc', paymentTerm: 'UNKNOWN' })], existing, 'Editor', 'fill-empty');
+    expect(invalid.updates).toHaveLength(0);
+    expect(invalid.issues[0].message).toContain('tidak valid');
+    expect(buildCustomerMigrationPreview([row('APT/0001', { creditLimit: '-100' })],
+      existing, 'Editor', 'fill-empty').updates).toHaveLength(0);
+    const differentCode = buildCustomerMigrationPreview([row('APT-0001')], existing, 'Editor', 'fill-empty');
+    expect(differentCode.records).toHaveLength(1);
+    expect(differentCode.updates).toHaveLength(0);
+  });
+
+  it('combines complementary duplicate rows in one batch and accumulates changes across sheets', () => {
+    const rows = [row('APT/0001', { 'KODE POS': '' }), row('APT/0001', { ALAMAT: 'Alamat Baru' }, 4),
+      row('APT/0001', { phone: '08123456789' }, 5)];
+    rows[1].sheetName = 'Alamat';
+    const created = buildCustomerMigrationPreview(rows, [], 'Operator', 'fill-empty');
+    expect(created.records).toHaveLength(1);
+    expect(created.records[0]).toMatchObject({ billingAddress: 'Alamat Baru', postalCode: '00123', phone: '08123456789' });
+    expect(created.updates).toHaveLength(0);
+    expect(created.skipped).toBe(0);
+    expect(created.issues.some((issue) => issue.sheetName === 'Alamat' && issue.message.includes('dilengkapi'))).toBe(true);
+    const existing = buildCustomerMigrationPreview([rows[0]], [], 'Creator').records;
+    const updated = buildCustomerMigrationPreview(rows.slice(1), existing, 'Editor', 'fill-empty');
+    expect(updated.updates).toHaveLength(1);
+    expect(updated.updates[0].changes.map((change) => change.field)).toEqual(['postalCode', 'billingAddress', 'shippingAddress', 'phone']);
+  });
+
+  it('enriches a migration XLSX from a six-column legacy XLS and previews update-only imports with edit permission', async () => {
+    const draft = new ExcelJS.Workbook();
+    draft.addWorksheet('CustomerMaster').addRows([['Judul'], headers,
+      [1, 'APT/0001', 'kodepos-000n', 'Customer Uji', '0', '', '0', '', 'APT', 'PVT', '']]);
+    const first = await readCustomerImportFile(new File([new Uint8Array(await draft.xlsx.writeBuffer())], 'draft.xlsx'));
+    if (first.profile !== 'customer-migration') throw new Error('Expected migration');
+    const existing = buildCustomerMigrationPreview(first.rows, [], 'Creator').records;
+    const legacy = utils.book_new();
+    utils.book_append_sheet(legacy, utils.aoa_to_sheet([
+      ['APT/0001', 'Customer Uji', 'Jalan Tagihan', 'Jalan Kirim', 'BANDUNG, JAWA BARAT', 'SALES A'],
+      ['APT/0002', 'Customer Dua', 'Jalan Dua', '', 'BANDUNG, JAWA BARAT', 'SALES B'],
+      ['APT/0003', 'Customer Tiga', 'Jalan Tiga', '', 'BANDUNG, JAWA BARAT', 'SALES C']
+    ]), 'Report');
+    const source = await readCustomerImportFile(new File([write(legacy, { type: 'array', bookType: 'biff8' })], 'legacy.xls'));
+    if (source.profile !== 'customer-migration') throw new Error('Expected migration');
+    const preview = buildCustomerMigrationPreview(source.rows, existing, 'Editor', 'fill-empty');
+    expect(preview.records).toHaveLength(2);
+    expect(preview.updates[0].record).toMatchObject({ id: existing[0].id, billingAddress: 'Jalan Tagihan',
+      shippingAddress: 'Jalan Kirim', city: 'BANDUNG', province: 'JAWA BARAT', assignedSalesPerson: 'SALES A' });
+    const props = { records: existing, actorName: 'Editor', canCreate: true,
+      codeRule: buildDefaultCodeRules()['customer-master'],
+      source: { rows: source.rows.slice(0, 1), fileName: 'legacy.xls', size: 100 }, onImport: () => { throw new Error('No save before confirmation'); } };
+    const allowed = renderToStaticMarkup(createElement(CustomerMigrationImportView, { ...props, canUpdate: true }));
+    expect(allowed).toContain('1 customer diperbarui');
+    expect(allowed).toContain('Jalan Tagihan');
+    expect(allowed).not.toMatch(/<button[^>]*\sdisabled=""/);
+    const denied = renderToStaticMarkup(createElement(CustomerMigrationImportView, { ...props, canUpdate: false }));
+    expect(denied).toContain('Izin edit diperlukan');
+    expect(denied).toMatch(/<button[^>]*\sdisabled=""/);
+    const persisted = applyCustomerMigrationPreview(preview, existing);
+    expect(persisted).toHaveLength(3);
+    expect(buildCustomerMigrationPreview(source.rows, persisted, 'Editor', 'fill-empty').updates).toHaveLength(0);
+  });
+
+  it.each(['csv', 'xlsx'])('allows explicit enrichment of a standard %s template without changing automatic import behavior', async (extension) => {
+    const matrix = [['Customer Code', 'Customer Name', 'Phone'], ['APT/0001', 'Customer Uji', '08123456789']];
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('Customer').addRows(matrix);
+    const file = new File([extension === 'csv' ? matrix.map((cells) => cells.join(',')).join('\n')
+      : new Uint8Array(await workbook.xlsx.writeBuffer())], `standard.${extension}`);
+    expect((await readCustomerImportFile(file)).profile).toBe('standard');
+    const source = await readCustomerImportFile(file, undefined, 'preview');
+    if (source.profile !== 'customer-migration') throw new Error('Expected explicit preview');
+    const existing = buildCustomerMigrationPreview([row('APT/0001')], [], 'Creator').records;
+    const preview = buildCustomerMigrationPreview(source.rows, existing, 'Editor', 'fill-empty');
+    expect(preview.records).toHaveLength(0);
+    expect(preview.updates).toHaveLength(1);
+    expect(preview.updates[0].record.phone).toBe('08123456789');
   });
 
   it('keeps ambiguous categories and sales types unset and retains original classifications', () => {
