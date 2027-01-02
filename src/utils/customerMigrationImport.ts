@@ -1,7 +1,11 @@
 import type { GenericMasterRecord } from '../types/masterDatabase';
 import { validateGenericMasterRecord } from './masterDatabase';
 import { MASTER_SUBMENU_DEFINITIONS } from './masterDatabaseSchemas';
-import { readExcelWorksheet } from './spreadsheetImport';
+import {
+  readExcelWorkbook, readExcelWorksheet, readImportedSpreadsheetFile,
+  readSpreadsheetFileBuffer, readWorkbookWorksheetRows, spreadsheetRowsToRecords, validateSpreadsheetFile,
+  type SpreadsheetReadProgress
+} from './spreadsheetImport';
 
 export interface CustomerMigrationRow {
   rowNumber: number;
@@ -19,7 +23,33 @@ const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toUpperCa
 const cleanOptional = (value: string) => value.trim() === '0' ? '' : value.trim();
 
 export async function readCustomerMigrationWorkbook(data: ArrayBuffer): Promise<CustomerMigrationRow[]> {
-  const rows = await readExcelWorksheet(data, 'CustomerMaster');
+  return parseCustomerMigrationRows(await readExcelWorksheet(data, 'CustomerMaster'));
+}
+
+export async function readCustomerImportFile(
+  file: File, onProgress?: (progress: SpreadsheetReadProgress) => void
+): Promise<
+  | { profile: 'standard'; rows: Array<Record<string, string>> }
+  | { profile: 'customer-migration'; rows: CustomerMigrationRow[] }
+> {
+  validateSpreadsheetFile(file);
+  if (/\.(csv|tsv|txt)$/i.test(file.name)) {
+    return { profile: 'standard', rows: await readImportedSpreadsheetFile(file, onProgress) };
+  }
+  const workbook = await readExcelWorkbook(await readSpreadsheetFileBuffer(file, onProgress));
+  if (workbook.Sheets.CustomerMaster) {
+    const rows = await readWorkbookWorksheetRows(workbook, 'CustomerMaster');
+    if (rows.some((row) => {
+      const labels = row.map(normalize);
+      return labels.includes('KODE') && labels.includes('CUSTOMER SYSTEM');
+    })) {
+      return { profile: 'customer-migration', rows: parseCustomerMigrationRows(rows) };
+    }
+  }
+  return { profile: 'standard', rows: spreadsheetRowsToRecords(await readWorkbookWorksheetRows(workbook)) };
+}
+
+function parseCustomerMigrationRows(rows: string[][]): CustomerMigrationRow[] {
   let headerRow = 0;
   const columns = new Map<string, number>();
   rows.forEach((row, index) => {

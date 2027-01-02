@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { utils, write, type BookType } from 'xlsx';
 import { describe, expect, it } from 'vitest';
-import { buildCustomerMigrationPreview, readCustomerMigrationWorkbook, type CustomerMigrationRow } from '../../src/utils/customerMigrationImport';
+import { buildCustomerMigrationPreview, readCustomerImportFile, readCustomerMigrationWorkbook, type CustomerMigrationRow } from '../../src/utils/customerMigrationImport';
 
 const headers = ['NO', 'KODE ', 'KODE BARU ', 'CUSTOMER SYSTEM', 'ALAMAT', 'KOTA/KABUPATEN', 'PROPINSI', 'KODE POS', 'JENIS', 'SECTOR', 'SALES 2026/PIC'];
 const row = (code: string, overrides: Record<string, string> = {}, rowNumber = 3): CustomerMigrationRow => ({
@@ -24,6 +24,9 @@ describe('CustomerMaster Excel migration', () => {
     utils.book_append_sheet(workbook, sheet, 'CustomerMaster');
     const data: ArrayBuffer = write(workbook, { type: 'array', bookType });
     const parsed = await readCustomerMigrationWorkbook(data);
+    expect(await readCustomerImportFile(new File([data], `migration.${bookType === 'biff8' ? 'xls' : bookType}`))).toEqual({
+      profile: 'customer-migration', rows: parsed
+    });
     expect(parsed.map((item) => item.rowNumber)).toEqual([3, 5]);
     expect(parsed[0].values['KODE POS']).toBe('00123');
     const preview = buildCustomerMigrationPreview(parsed, [], 'Operator');
@@ -32,6 +35,57 @@ describe('CustomerMaster Excel migration', () => {
     expect(preview.records[0]).toMatchObject({
       code: 'APT/0001', postalCode: '00123', status: 'Inactive', approvalStatus: 'Pending Approval'
     });
+  });
+
+  it('automatically detects CustomerMaster after a different first sheet and title rows', async () => {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('Instructions').addRow(['Panduan migrasi']);
+    const sheet = workbook.addWorksheet('CustomerMaster');
+    sheet.addRow(['Judul migrasi']);
+    sheet.addRow(headers);
+    sheet.addRow([1, 'APT/0001', '', 'Customer Uji', '', '', '', '00123', 'APT', 'PVT', 'TIM SALES']);
+    const data = new Uint8Array(await workbook.xlsx.writeBuffer()).buffer;
+    const result = await readCustomerImportFile(new File([data], 'migration.xlsx'));
+    expect(result.profile).toBe('customer-migration');
+    if (result.profile !== 'customer-migration') throw new Error('Migration not detected');
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ rowNumber: 3, values: { KODE: 'APT/0001', 'CUSTOMER SYSTEM': 'Customer Uji' } });
+  });
+
+  it('keeps standard Excel and CSV imports on their original profile', async () => {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('CustomerMaster').addRows([
+      ['Customer Code', 'Customer Name'], ['CUST-01', 'Customer Standar']
+    ]);
+    const data = new Uint8Array(await workbook.xlsx.writeBuffer()).buffer;
+    const expected = { profile: 'standard', rows: [{ 'Customer Code': 'CUST-01', 'Customer Name': 'Customer Standar' }] };
+    expect(await readCustomerImportFile(new File([data], 'standard.xlsx'))).toEqual(expected);
+    expect(await readCustomerImportFile(new File(['Customer Code,Customer Name\nCUST-01,Customer Standar'], 'standard.csv'))).toEqual(expected);
+  });
+
+  it('reports missing migration columns and corrupt workbooks instead of falling back to standard import', async () => {
+    const workbook = new ExcelJS.Workbook();
+    workbook.addWorksheet('CustomerMaster').addRows([
+      ['KODE', 'CUSTOMER SYSTEM'], ['CUST-01', 'Customer Uji']
+    ]);
+    const data = new Uint8Array(await workbook.xlsx.writeBuffer()).buffer;
+    await expect(readCustomerImportFile(new File([data], 'missing.xlsx'))).rejects.toThrow('Header migrasi');
+    await expect(readCustomerImportFile(new File([new ArrayBuffer(4)], 'corrupt.xlsx'))).rejects.toThrow('rusak');
+  });
+
+  it('skips an Excel error in KODE rather than importing an error string as a customer code', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('CustomerMaster');
+    sheet.addRow(['Judul migrasi']);
+    sheet.addRow(headers);
+    sheet.addRow([1, '', '', 'Customer Uji', '', '', '', '', 'APT', 'PVT', 'TIM SALES']);
+    sheet.getCell('B3').value = { error: '#N/A' };
+    const result = await readCustomerImportFile(new File([new Uint8Array(await workbook.xlsx.writeBuffer()).buffer], 'migration.xlsx'));
+    if (result.profile !== 'customer-migration') throw new Error('Migration not detected');
+    const preview = buildCustomerMigrationPreview(result.rows, [], 'Operator');
+    expect(preview.records).toHaveLength(0);
+    expect(preview.skipped).toBe(1);
+    expect(preview.issues[0]).toMatchObject({ rowNumber: 3, code: '', message: 'KODE dan CUSTOMER SYSTEM wajib diisi.' });
   });
 
   it('reads real XLSX bytes, locating headers after title and retaining Excel row numbers', async () => {

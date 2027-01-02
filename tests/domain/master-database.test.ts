@@ -9,7 +9,7 @@ import SalesModule from '../../src/components/modules/commercial/SalesModule';
 import MasterDatabaseModule from '../../src/components/modules/master/MasterDatabaseModule';
 import { AMSDatabaseManager } from '../../src/services/pocketbase';
 import { utils as spreadsheetUtils, write as writeSpreadsheet, type BookType } from 'xlsx';
-import { readImportedSpreadsheetFile } from '../../src/utils/spreadsheetImport';
+import { readImportedSpreadsheetFile, readSpreadsheetFileBuffer, type SpreadsheetReadProgress } from '../../src/utils/spreadsheetImport';
 import { buildCustomerMigrationPreview } from '../../src/utils/customerMigrationImport';
 import {
   buildExcelSpreadsheetXml,
@@ -90,6 +90,44 @@ describe('MASTER DATABASE — Fase 1 (UI, Struktur Menu, CRUD, Validasi) & Fase 
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('melaporkan nama file dan byte pembacaan aktual sebelum memasuki tahap parsing', async () => {
+    vi.stubGlobal('FileReader', class {
+      result: ArrayBuffer | null = null;
+      onprogress?: (event: { loaded: number; total: number }) => void;
+      onload?: () => void;
+      readAsArrayBuffer() {
+        this.onprogress?.({ loaded: 512, total: 1024 });
+        this.result = new ArrayBuffer(1024);
+        this.onload?.();
+      }
+    });
+    const updates: SpreadsheetReadProgress[] = [];
+    const data = await readSpreadsheetFileBuffer(new File([new ArrayBuffer(1024)], 'migration.xlsx'), (progress) => updates.push(progress));
+    expect(data.byteLength).toBe(1024);
+    expect(updates).toEqual([
+      { fileName: 'migration.xlsx', phase: 'reading', loaded: 0, total: 1024 },
+      { fileName: 'migration.xlsx', phase: 'reading', loaded: 512, total: 1024 },
+      { fileName: 'migration.xlsx', phase: 'parsing', loaded: 1024, total: 1024 }
+    ]);
+  });
+
+  it.each(['error', 'abort'])('tidak melaporkan parsing/sukses ketika pembacaan file %s', async (event) => {
+    vi.stubGlobal('FileReader', class {
+      error = new DOMException('disk unavailable');
+      onerror?: () => void;
+      onabort?: () => void;
+      readAsArrayBuffer() {
+        if (event === 'error') this.onerror?.();
+        else this.onabort?.();
+      }
+    });
+    const updates: SpreadsheetReadProgress[] = [];
+    await expect(readSpreadsheetFileBuffer(new File(['test'], 'migration.xlsx'), (progress) => updates.push(progress))).rejects.toThrow(
+      event === 'error' ? 'disk unavailable' : 'dibatalkan'
+    );
+    expect(updates.map((progress) => progress.phase)).toEqual(['reading']);
   });
 
   it.each([

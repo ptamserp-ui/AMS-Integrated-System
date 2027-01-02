@@ -42,7 +42,9 @@ import {
 } from '../../../utils/masterDatabase';
 import { Modal, inputClass, labelClass } from '../../ui';
 import CustomerMigrationImportView from './CustomerMigrationImportView';
-import { EXCEL_FORMAT_LABEL, readImportedSpreadsheetFile, SPREADSHEET_FILE_ACCEPT } from '../../../utils/spreadsheetImport';
+import { EXCEL_FORMAT_LABEL, readImportedSpreadsheetFile, SPREADSHEET_FILE_ACCEPT, type SpreadsheetReadProgress } from '../../../utils/spreadsheetImport';
+import { readCustomerImportFile, type CustomerMigrationRow } from '../../../utils/customerMigrationImport';
+import ExcelImportProgress, { type ExcelImportProgressState } from './ExcelImportProgress';
 
 interface MasterGenericSubmenuViewProps {
   definition: MasterSubmenuDefinition;
@@ -132,6 +134,9 @@ export default function MasterGenericSubmenuView({
   const [detailRecord, setDetailRecord] = useState<GenericMasterRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importProfile, setImportProfile] = useState<'standard' | 'customer-migration'>('standard');
+  const [migrationSource, setMigrationSource] = useState<{ rows: CustomerMigrationRow[]; fileName: string; size: number } | null>(null);
+  const [importProgress, setImportProgress] = useState<ExcelImportProgressState | null>(null);
+  const importBusy = importProgress?.phase === 'reading' || importProgress?.phase === 'parsing' || importProgress?.phase === 'submitting';
   const [banner, setBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -502,14 +507,35 @@ export default function MasterGenericSubmenuView({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setBanner(null);
+    let fileProgress = { fileName: file.name, loaded: 0, total: file.size };
+    const updateReadProgress = (next: SpreadsheetReadProgress) => {
+      fileProgress = { fileName: next.fileName, loaded: next.loaded, total: next.total };
+      setImportProgress(next);
+    };
+    setImportProgress({ ...fileProgress, phase: 'reading' });
     let parsedRows: Array<Record<string, string>>;
     try {
-      parsedRows = await readImportedSpreadsheetFile(file);
+      if (definition.id === 'customer-master') {
+        const result = await readCustomerImportFile(file, updateReadProgress);
+        if (result.profile === 'customer-migration') {
+          setMigrationSource({ rows: result.rows, fileName: file.name, size: file.size });
+          setImportProgress({ ...fileProgress, phase: 'preview', loaded: file.size });
+          setImportProfile('customer-migration');
+          return;
+        }
+        parsedRows = result.rows;
+      } else {
+        parsedRows = await readImportedSpreadsheetFile(file, updateReadProgress);
+      }
     } catch (error) {
-      setBanner({ tone: 'err', text: error instanceof Error ? error.message : 'File Excel gagal dibaca.' });
+      const message = error instanceof Error ? error.message : 'File Excel gagal dibaca.';
+      setBanner({ tone: 'err', text: message });
+      setImportProgress({ ...fileProgress, phase: 'error', message });
       return;
     }
     if (parsedRows.length === 0) {
+      setImportProgress({ ...fileProgress, phase: 'error', message: 'Berkas kosong atau format kolom tidak terbaca.' });
       setBanner({ tone: 'err', text: 'Berkas kosong atau format kolom tidak terbaca. Gunakan template CSV/Excel resmi.' });
       return;
     }
@@ -564,21 +590,28 @@ export default function MasterGenericSubmenuView({
     });
 
     if (importedCount > 0) {
-      onSaveRecords(
-        workingList,
-        {
-          submenuId: definition.id,
-          submenuLabel: definition.label,
-          recordId: 'IMPORT',
-          recordCode: `${importedCount} baris`,
-          recordName: file.name,
-          action: 'IMPORT',
-          actorName,
-          actorRole,
-          changes: [{ field: 'import', label: 'Import Excel/CSV', oldValue: String(records.length), newValue: String(workingList.length) }]
-        },
-        currentRule.nextSequence
-      );
+      try {
+        onSaveRecords(
+          workingList,
+          {
+            submenuId: definition.id,
+            submenuLabel: definition.label,
+            recordId: 'IMPORT',
+            recordCode: `${importedCount} baris`,
+            recordName: file.name,
+            action: 'IMPORT',
+            actorName,
+            actorRole,
+            changes: [{ field: 'import', label: 'Import Excel/CSV', oldValue: String(records.length), newValue: String(workingList.length) }]
+          },
+          currentRule.nextSequence
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Pengajuan data impor gagal.';
+        setBanner({ tone: 'err', text: message });
+        setImportProgress({ ...fileProgress, phase: 'error', message });
+        return;
+      }
       setImportOpen(false);
     }
 
@@ -589,6 +622,8 @@ export default function MasterGenericSubmenuView({
           ? `${importedCount} baris berhasil diimpor; ${rowErrors.length} baris dilewati (${rowErrors[0]}).`
           : `Berhasil mengimpor ${importedCount} data master dari "${file.name}".`
     });
+    setImportProgress({ ...fileProgress, loaded: file.size, phase: importedCount > 0 ? 'queued' : 'error',
+      message: `${importedCount} baris diajukan; ${rowErrors.length} baris dilewati.${rowErrors[0] ? ` ${rowErrors[0]}` : ''}` });
   };
 
   const renderCellValue = (rec: GenericMasterRecord, field: MasterFieldSchema) => {
@@ -655,7 +690,11 @@ export default function MasterGenericSubmenuView({
             {canCreate && (
               <button
                 type="button"
-                onClick={() => setImportOpen(true)}
+                onClick={() => {
+                  setMigrationSource(null);
+                  setImportProgress(null);
+                  setImportOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5 text-blue-600" /> Import Excel
@@ -718,6 +757,7 @@ export default function MasterGenericSubmenuView({
       )}
 
       {/* Search, Status Tabs, Advanced Filter & Bulk Actions */}
+      {!importOpen && <ExcelImportProgress progress={importProgress} />}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
@@ -1366,15 +1406,20 @@ export default function MasterGenericSubmenuView({
           <div className="space-y-4 text-xs">
             {definition.id === 'customer-master' && (
               <label className="block font-semibold">Profil impor
-                <select className="ml-2 rounded border p-2" value={importProfile}
-                  onChange={(e) => setImportProfile(e.target.value === 'customer-migration' ? 'customer-migration' : 'standard')}>
+                <select className="ml-2 rounded border p-2" value={importProfile} disabled={importBusy}
+                  onChange={(e) => {
+                    setMigrationSource(null);
+                    setImportProgress(null);
+                    setImportProfile(e.target.value === 'customer-migration' ? 'customer-migration' : 'standard');
+                  }}>
                   <option value="standard">Template standar Excel / CSV</option>
                   <option value="customer-migration">CustomerMigrasiDraft (Excel) — CustomerMaster</option>
                 </select>
               </label>
             )}
             {definition.id === 'customer-master' && importProfile === 'customer-migration' ? (
-              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate}
+              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate} source={migrationSource}
+                onProgress={setImportProgress}
                 onImport={(nextRecords, fileName, count) => {
                   onSaveRecords(nextRecords, {
                     submenuId: definition.id, submenuLabel: definition.label,
@@ -1388,10 +1433,12 @@ export default function MasterGenericSubmenuView({
                 }} />
             ) : (
             <>
+            <ExcelImportProgress progress={importProgress} />
             <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-blue-900">
               <p className="font-semibold">Panduan Import Master Data:</p>
               <ul className="mt-1 list-disc pl-4 space-y-1">
                 <li>Unduh template resmi terlebih dahulu agar nama kolom sesuai skema {definition.label}.</li>
+                {definition.id === 'customer-master' && <li>File dengan sheet CustomerMaster dan header KODE / CUSTOMER SYSTEM otomatis diarahkan ke pratinjau migrasi; tidak disimpan sebelum konfirmasi.</li>}
                 <li>Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; sheet pertama dibaca, macro tidak dijalankan.</li>
                 <li>Jika kolom <strong>{definition.codeFieldLabel}</strong> dikosongkan, sistem menerbitkan kode unik otomatis sesuai aturan prefix ({codeRule.prefix}).</li>
                 <li>Baris dengan duplikasi kode atau field wajib kosong akan ditolak secara aman tanpa merusak data valid.</li>
@@ -1411,11 +1458,13 @@ export default function MasterGenericSubmenuView({
                 ref={fileInputRef}
                 type="file"
                 accept={SPREADSHEET_FILE_ACCEPT}
+                disabled={importBusy}
                 onChange={(e) => void handleImportFile(e)}
                 className="hidden"
               />
               <button
                 type="button"
+                disabled={importBusy}
                 onClick={() => fileInputRef.current?.click()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 cursor-pointer"
               >
