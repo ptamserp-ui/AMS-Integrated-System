@@ -43,7 +43,7 @@ import {
 import { Modal, inputClass, labelClass } from '../../ui';
 import CustomerMigrationImportView from './CustomerMigrationImportView';
 import { EXCEL_FORMAT_LABEL, readImportedSpreadsheetFile, SPREADSHEET_FILE_ACCEPT, type SpreadsheetReadProgress } from '../../../utils/spreadsheetImport';
-import { readCustomerImportFile, type CustomerMigrationRow } from '../../../utils/customerMigrationImport';
+import { readCustomerImportFile, type CustomerColumnMapping, type CustomerImportSheet, type CustomerMigrationRow } from '../../../utils/customerMigrationImport';
 import ExcelImportProgress, { type ExcelImportProgressState } from './ExcelImportProgress';
 
 interface MasterGenericSubmenuViewProps {
@@ -134,7 +134,7 @@ export default function MasterGenericSubmenuView({
   const [detailRecord, setDetailRecord] = useState<GenericMasterRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importProfile, setImportProfile] = useState<'standard' | 'customer-migration'>('standard');
-  const [migrationSource, setMigrationSource] = useState<{ rows: CustomerMigrationRow[]; fileName: string; size: number } | null>(null);
+  const [migrationSource, setMigrationSource] = useState<{ rows: CustomerMigrationRow[]; fileName: string; size: number; mapping?: CustomerColumnMapping; sheets?: CustomerImportSheet[] } | null>(null);
   const [importProgress, setImportProgress] = useState<ExcelImportProgressState | null>(null);
   const importBusy = importProgress?.phase === 'reading' || importProgress?.phase === 'parsing' || importProgress?.phase === 'submitting';
   const [banner, setBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
@@ -519,7 +519,7 @@ export default function MasterGenericSubmenuView({
       if (definition.id === 'customer-master') {
         const result = await readCustomerImportFile(file, updateReadProgress);
         if (result.profile === 'customer-migration') {
-          setMigrationSource({ rows: result.rows, fileName: file.name, size: file.size });
+          setMigrationSource({ rows: result.rows, fileName: file.name, size: file.size, mapping: result.mapping, sheets: result.sheets });
           setImportProgress({ ...fileProgress, phase: 'preview', loaded: file.size });
           setImportProfile('customer-migration');
           return;
@@ -1412,22 +1412,22 @@ export default function MasterGenericSubmenuView({
                     setImportProgress(null);
                     setImportProfile(e.target.value === 'customer-migration' ? 'customer-migration' : 'standard');
                   }}>
-                  <option value="standard">Template standar Excel / CSV</option>
-                  <option value="customer-migration">CustomerMigrasiDraft (Excel) — CustomerMaster</option>
+                  <option value="standard">Deteksi otomatis / Template standar Excel / CSV</option>
+                  <option value="customer-migration">Pratinjau migrasi / CustomerMigrasiDraft / Pemetaan otomatis</option>
                 </select>
               </label>
             )}
             {definition.id === 'customer-master' && importProfile === 'customer-migration' ? (
-              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate} source={migrationSource}
+              <CustomerMigrationImportView records={records} actorName={actorName} canCreate={canCreate} codeRule={codeRule} source={migrationSource}
                 onProgress={setImportProgress}
-                onImport={(nextRecords, fileName, count) => {
+                onImport={(nextRecords, fileName, count, nextSequenceAfter) => {
                   onSaveRecords(nextRecords, {
                     submenuId: definition.id, submenuLabel: definition.label,
                     recordId: 'IMPORT', recordCode: `${count} baris`, recordName: fileName,
                     action: 'IMPORT', actorName, actorRole,
                     changes: [{ field: 'import', label: 'Migrasi CustomerMaster Excel',
                       oldValue: String(records.length), newValue: String(nextRecords.length) }]
-                  });
+                  }, nextSequenceAfter);
                   setImportOpen(false);
                   setBanner({ tone: 'ok', text: `${count} customer migrasi ditambahkan sebagai Inactive/Pending Approval dan diajukan ke sinkronisasi. Periksa status sinkronisasi dan reload sebelum verifikasi tersimpan di server.` });
                 }} />
@@ -1438,10 +1438,11 @@ export default function MasterGenericSubmenuView({
               <p className="font-semibold">Panduan Import Master Data:</p>
               <ul className="mt-1 list-disc pl-4 space-y-1">
                 <li>Unduh template resmi terlebih dahulu agar nama kolom sesuai skema {definition.label}.</li>
-                {definition.id === 'customer-master' && <li>File dengan sheet CustomerMaster dan header KODE / CUSTOMER SYSTEM otomatis diarahkan ke pratinjau migrasi; tidak disimpan sebelum konfirmasi.</li>}
-                <li>Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; sheet pertama dibaca, macro tidak dijalankan.</li>
-                <li>Jika kolom <strong>{definition.codeFieldLabel}</strong> dikosongkan, sistem menerbitkan kode unik otomatis sesuai aturan prefix ({codeRule.prefix}).</li>
-                <li>Baris dengan duplikasi kode atau field wajib kosong akan ditolak secara aman tanpa merusak data valid.</li>
+                {definition.id === 'customer-master' && <li>Variasi nama kolom Indonesia/Inggris (Kode Pelanggan, Nama Pelanggan, Telepon, Provinsi, Alamat, dan lainnya) dipetakan otomatis. Periksa pemetaan/pratinjau sebelum konfirmasi; kolom tidak dikenal dilaporkan, kolom tujuan ganda ditolak kecuali pasangan Alamat email / Email Address dengan prioritas email valid. Impor fleksibel disimpan Inactive/Pending Approval; template standar tetap memakai alur semula.</li>}
+                {definition.id === 'customer-master' && <li>Pola enam kolom tanpa header: A kode, B nama, C alamat tagihan, D alamat pengiriman, E kota/provinsi dipisahkan koma, F sales. Pola dan isi diperiksa sebelum membuka pratinjau; pola lain yang ambigu ditolak, bukan ditebak.</li>}
+                <li>Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; {definition.id === 'customer-master' ? 'seluruh sheet diperiksa, hasil dan alasan sheet dilewati ditampilkan' : 'sheet pertama dibaca'}; macro tidak dijalankan.</li>
+                <li>{definition.id === 'customer-master' ? 'Pada template standar, jika' : 'Jika'} kolom <strong>{definition.codeFieldLabel}</strong> dikosongkan, sistem menerbitkan kode unik otomatis sesuai aturan prefix ({codeRule.prefix}).{definition.id === 'customer-master' && ' Pada impor fleksibel, kode otomatis hanya jika kolom kode tidak ada; kode sumber kosong/error tetap dilewati. Kontak individu tanpa kode dideduplikasi berdasarkan nama + email + telepon, termasuk antar-sheet dan impor ulang.'}</li>
+                <li>{definition.id === 'customer-master' ? 'Impor fleksibel melewati kode/identitas duplikat dan nama/kode sumber kosong. Field lain yang belum lengkap dilaporkan dan harus dilengkapi melalui Edit sebelum aktivasi/persetujuan.' : 'Baris dengan duplikasi kode atau field wajib kosong akan ditolak secara aman tanpa merusak data valid.'}</li>
               </ul>
             </div>
 

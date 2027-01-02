@@ -1,25 +1,30 @@
 import { useMemo, useState } from 'react';
-import type { GenericMasterRecord } from '../../../types/masterDatabase';
+import type { GenericMasterRecord, MasterCodeFormatRule } from '../../../types/masterDatabase';
 import {
   buildCustomerMigrationPreview,
-  readCustomerMigrationWorkbook,
+  readCustomerImportFile,
+  type CustomerColumnMapping,
+  type CustomerImportSheet,
   type CustomerMigrationRow
 } from '../../../utils/customerMigrationImport';
-import { EXCEL_FILE_ACCEPT, EXCEL_FORMAT_LABEL, readSpreadsheetFileBuffer, validateSpreadsheetFile } from '../../../utils/spreadsheetImport';
+import { SPREADSHEET_FILE_ACCEPT, EXCEL_FORMAT_LABEL } from '../../../utils/spreadsheetImport';
 import ExcelImportProgress, { type ExcelImportProgressState } from './ExcelImportProgress';
 
 interface Props {
   records: GenericMasterRecord[];
   actorName: string;
   canCreate: boolean;
-  source?: { rows: CustomerMigrationRow[]; fileName: string; size: number } | null;
+  codeRule: MasterCodeFormatRule;
+  source?: { rows: CustomerMigrationRow[]; fileName: string; size: number; mapping?: CustomerColumnMapping; sheets?: CustomerImportSheet[] } | null;
   onProgress?: (progress: ExcelImportProgressState) => void;
-  onImport: (records: GenericMasterRecord[], fileName: string, count: number) => void | Promise<void>;
+  onImport: (records: GenericMasterRecord[], fileName: string, count: number, nextSequenceAfter?: number) => void | Promise<void>;
 }
 
-export default function CustomerMigrationImportView({ records, actorName, canCreate, source, onProgress, onImport }: Props) {
+export default function CustomerMigrationImportView({ records, actorName, canCreate, codeRule, source, onProgress, onImport }: Props) {
   const [rows, setRows] = useState<CustomerMigrationRow[]>(source?.rows ?? []);
   const [fileName, setFileName] = useState(source?.fileName ?? '');
+  const [mapping, setMapping] = useState<CustomerColumnMapping | undefined>(source?.mapping);
+  const [sheets, setSheets] = useState<CustomerImportSheet[] | undefined>(source?.sheets);
   const [policy, setPolicy] = useState<'skip' | 'reject'>('skip');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -32,31 +37,69 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
   const preview = useMemo(() => {
     if (!rows.length) return null;
     try {
-      return { result: buildCustomerMigrationPreview(rows, records, actorName, policy), error: '' };
+      return { result: buildCustomerMigrationPreview(rows, records, actorName, policy, new Date().toISOString(), codeRule), error: '' };
     } catch (cause) {
       return { result: null, error: cause instanceof Error ? cause.message : 'Pratinjau migrasi gagal.' };
     }
-  }, [rows, records, actorName, policy]);
+  }, [rows, records, actorName, policy, codeRule]);
 
   return (
     <div className="space-y-3 text-xs">
       <ExcelImportProgress progress={progress} />
       {source && <p role="status" className="rounded border border-blue-200 bg-blue-50 p-3 text-blue-900">
-        Format CustomerMaster terdeteksi otomatis. Profil migrasi dipilih; periksa pratinjau sebelum konfirmasi.
+        {sheets ? 'Seluruh sheet workbook diperiksa.' : mapping ? 'Kolom customer dipetakan otomatis.' : 'Format CustomerMaster terdeteksi otomatis.'} Periksa pemetaan dan pratinjau sebelum konfirmasi.
       </p>}
+      {sheets && <div className="space-y-2 rounded border p-3">
+        <p className="font-semibold">Hasil pemeriksaan {sheets.length} sheet</p>
+        {sheets.map((sheet) => <details key={sheet.name}>
+          <summary>{sheet.name} — {sheet.status === 'ready' ? `${sheet.rows} baris dibaca` : `Dilewati: ${sheet.message}`}</summary>
+          {sheet.mapping && <>
+            <ul>{sheet.mapping.columns.map((column) => <li key={column.source}>{column.source} → {column.target}</li>)}</ul>
+            {sheet.mapping.unmapped.length > 0 && <p className="text-amber-900">Kolom tidak diimpor: {sheet.mapping.unmapped.join(', ')}.</p>}
+          </>}
+        </details>)}
+      </div>}
+      {mapping && <div className="rounded border border-blue-200 bg-blue-50 p-3 text-blue-900">
+        <p className="font-semibold">Pemetaan kolom otomatis</p>
+        <ul className="mt-1">{mapping.columns.map((column) => <li key={column.source}>{column.source} → {column.target}</li>)}</ul>
+        {mapping.unmapped.length > 0 && <p role="alert" className="mt-2 text-amber-900">
+          Kolom tidak diimpor (tidak dikenal): {mapping.unmapped.join(', ')}. Sesuaikan nama kolom jika data ini diperlukan.
+        </p>}
+      </div>}
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
-        <p className="font-semibold">Profil CustomerMigrasiDraft — sheet CustomerMaster</p>
-        <p>Format Excel: {EXCEL_FORMAT_LABEL}. Maksimal 10 MB; macro tidak dijalankan.</p>
-        <p>KODE → Customer Code; CUSTOMER SYSTEM → Customer Name; ALAMAT → Billing/Shipping Address;
+        <p className="font-semibold">{mapping || sheets ? 'Impor customer dengan pemetaan otomatis' : 'Profil CustomerMigrasiDraft — sheet CustomerMaster'}</p>
+        <p>Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; macro tidak dijalankan.</p>
+        {mapping || sheets ? <p>Nama kolom dikenal dinormalisasi tanpa membedakan kapital, spasi, garis bawah, atau tanda baca.
+          Header dua tingkat dan pola enam kolom tanpa header yang telah dikonfirmasi dideteksi otomatis.
+          Alamat tagihan/pengiriman dan PIC customer/sales tidak digabung; periksa hasil di bawah.
+          Field yang belum lengkap atau nilainya ambigu tetap membutuhkan review, bukan diisi dengan tebakan.</p>
+          : <p>KODE → Customer Code; CUSTOMER SYSTEM → Customer Name; ALAMAT → Billing/Shipping Address;
           KOTA/KABUPATEN → City; PROPINSI → Province; KODE POS → Postal Code;
-          JENIS → Category; SECTOR → Group; SALES 2026/PIC → Assigned Sales Person.</p>
+          JENIS → Category; SECTOR → Group; SALES 2026/PIC → Assigned Sales Person.</p>}
         <p className="mt-2">KODE BARU hanya disimpan sebagai referensi, bukan kode customer.
           Semua hasil migrasi Inactive / Pending Approval. Telepon, PIC customer, pajak, termin,
           limit kredit, dan wilayah yang kosong harus dilengkapi melalui Edit sebelum aktivasi/persetujuan.
-          JENIS/SECTOR asli dipertahankan; kategori yang tidak dikenal dibiarkan kosong untuk ditinjau.</p>
+          JENIS/SECTOR asli dipertahankan; kategori atau nilai yang belum dikenal dilaporkan untuk ditinjau.</p>
+        <p className="mt-2">Seluruh sheet data customer diproses; sheet kosong, konfigurasi, atau pola tidak dikenal dilaporkan sebagai dilewati.
+          Jika kolom kode tidak ada, kode diterbitkan sesuai aturan {codeRule.prefix}; nomor registrasi bukan kode customer.
+          Pada tabel kontak, Nama/Nama Lengkap adalah customer individu dan Instansi adalah grup/afiliasi.
+          Alamat email valid diprioritaskan, lalu Email Address; perbedaan dilaporkan.
+          Baris berkode otomatis dengan kombinasi nama, email, dan telepon yang sama dilewati, termasuk antar-sheet dan impor ulang.
+          Pratinjau tidak menyimpan data atau mengubah urutan kode.</p>
       </div>
+      {(mapping || sheets) && preview?.result && <details>
+        <summary>Rincian kontak dan alamat hasil pemetaan (maksimal 50 baris)</summary>
+        <div className="max-h-60 overflow-auto rounded border">
+          <table className="w-full text-left">
+            <thead><tr>{['Kode', 'PIC Customer', 'Telepon', 'Email Terpilih', 'Alamat email (sumber)', 'Email Address (sumber)', 'Alamat Tagihan', 'Alamat Pengiriman', 'Provinsi', 'Kode Pos', 'Sales', 'Limit Kredit'].map((title) => <th key={title} className="p-2">{title}</th>)}</tr></thead>
+            <tbody>{preview.result.records.slice(0, 50).map((record) => <tr key={record.id}>
+              {['code', 'picName', 'phone', 'email', 'migrationEmailPrimary', 'migrationEmailSecondary', 'billingAddress', 'shippingAddress', 'province', 'postalCode', 'assignedSalesPerson', 'creditLimit'].map((field) => <td key={field} className="p-2">{String(record[field] ?? '')}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </details>}
       <label className="block">
-        Penanganan kode duplikat
+        Penanganan kode / identitas duplikat
         <select className="ml-2 rounded border p-2" value={policy}
           disabled={loading}
           onChange={(event) => setPolicy(event.target.value === 'reject' ? 'reject' : 'skip')}>
@@ -64,10 +107,12 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
           <option value="reject">Tolak seluruh impor jika ada duplikat</option>
         </select>
       </label>
-      <input type="file" accept={EXCEL_FILE_ACCEPT} disabled={loading || !canCreate} onChange={async (event) => {
+      <input type="file" accept={SPREADSHEET_FILE_ACCEPT} disabled={loading || !canCreate} onChange={async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';
         setRows([]);
+        setMapping(undefined);
+        setSheets(undefined);
         setError('');
         if (!file) return;
         let fileProgress = { fileName: file.name, loaded: 0, total: file.size };
@@ -75,12 +120,14 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
         setFileName(file.name);
         setLoading(true);
         try {
-          validateSpreadsheetFile(file, true);
-          const parsed = await readCustomerMigrationWorkbook(await readSpreadsheetFileBuffer(file, (next) => {
+          const parsed = await readCustomerImportFile(file, (next) => {
             fileProgress = { fileName: next.fileName, loaded: next.loaded, total: next.total };
             updateProgress(next);
-          }));
-          setRows(parsed);
+          });
+          if (parsed.profile === 'standard') throw new Error('Template standar terdeteksi. Pilih profil Deteksi otomatis / Template standar untuk mengimpor file ini.');
+          setRows(parsed.rows);
+          setMapping(parsed.mapping);
+          setSheets(parsed.sheets);
           updateProgress({ ...fileProgress, phase: 'preview', loaded: file.size });
         } catch (cause) {
           const message = cause instanceof Error ? cause.message : 'File Excel gagal dibaca.';
@@ -97,17 +144,17 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
           <p className="font-semibold">{preview.result.total} baris dibaca · {preview.result.records.length} siap dimigrasi · {preview.result.skipped} dilewati</p>
           <div className="max-h-60 overflow-auto rounded border">
             <table className="w-full text-left">
-              <thead><tr>{['Baris', 'Kode', 'Customer', 'Kategori', 'Kota'].map((title) => <th key={title} className="p-2">{title}</th>)}</tr></thead>
+              <thead><tr>{['Sheet', 'Baris', 'Kode', 'Customer', 'Kategori', 'Kota'].map((title) => <th key={title} className="p-2">{title}</th>)}</tr></thead>
               <tbody>{preview.result.records.slice(0, 50).map((record) => (
-                <tr key={record.id}><td className="p-2">{String(record.migrationSourceRow)}</td><td className="p-2">{record.code}</td>
+                <tr key={record.id}><td className="p-2">{String(record.migrationSourceSheet ?? '')}</td><td className="p-2">{String(record.migrationSourceRow)}</td><td className="p-2">{record.code}</td>
                   <td className="p-2">{record.name}</td><td className="p-2">{String(record.customerCategory)}</td><td className="p-2">{String(record.city)}</td></tr>
               ))}</tbody>
             </table>
           </div>
-          <p>Pratinjau menampilkan maksimal 50 baris; konfirmasi menyimpan seluruh baris valid.</p>
+          <p>Pratinjau menampilkan maksimal 50 baris; konfirmasi mengajukan seluruh baris yang disiapkan sebagai Inactive/Pending Approval.</p>
           <details><summary>{preview.result.issues.length} baris membutuhkan perhatian (lihat semua)</summary>
             <ul className="max-h-60 overflow-auto space-y-1">{preview.result.issues.map((issue, index) => (
-              <li key={index}>Baris {issue.rowNumber} — {issue.code}: {issue.message}</li>
+              <li key={index}>{issue.sheetName && `${issue.sheetName}, `}Baris {issue.rowNumber} — {issue.code}: {issue.message}</li>
             ))}</ul>
           </details>
           <button type="button" disabled={!canCreate || loading || !preview.result.records.length}
@@ -118,9 +165,9 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
               try {
                 updateProgress({ fileName, loaded: progress?.loaded ?? 0, total: progress?.total ?? 0, phase: 'submitting' });
                 await new Promise<void>((resolve) => setTimeout(resolve, 0));
-                const current = buildCustomerMigrationPreview(rows, records, actorName, policy);
+                const current = buildCustomerMigrationPreview(rows, records, actorName, policy, new Date().toISOString(), codeRule);
                 if (!current.records.length) throw new Error('Tidak ada baris baru yang dapat diimpor.');
-                await onImport([...current.records, ...records], fileName, current.records.length);
+                await onImport([...current.records, ...records], fileName, current.records.length, current.nextSequenceAfter);
                 updateProgress({ fileName, loaded: progress?.loaded ?? 0, total: progress?.total ?? 0,
                   phase: 'queued', message: `${current.records.length} customer diajukan; ${current.skipped} baris dilewati. Ini bukan konfirmasi tersimpan di server.` });
               } catch (cause) {
