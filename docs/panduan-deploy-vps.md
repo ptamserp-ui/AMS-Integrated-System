@@ -298,6 +298,8 @@ Opsi ini hanya mengizinkan modifikasi **unstaged** pada dua file tersebut; perub
 
 Untuk produksi, verifikasi domain, project/database, `.env.production`, dan unit systemd produksi secara terpisah lalu gunakan `--env production` dengan target tersebut. Jangan menganggap contoh staging sebagai konfigurasi produksi.
 
+Jika seluruh retry health gagal dan port 3000 tidak terbuka, periksa `sudo systemctl status ams --no-pager -l` dan `sudo journalctl -u ams -n 80 --no-pager` di VPS sebelum mengulang deployment. Jangan membagikan log mentah yang memuat data pribadi atau rahasia. Error arsip audit terjadi sebelum listener HTTP dimulai: duplikat dengan seluruh isi identik diperbolehkan dengan peringatan dan dihitung sekali pada ekspor, tanpa mengubah arsip fisik. ID yang sama dengan isi berbeda atau arsip rusak tetap menghentikan startup dan membutuhkan rekonsiliasi terkontrol; jangan menghapus arsip, reset database, atau mengubah proxy/firewall untuk melewati error tersebut.
+
 #### Dari PowerShell Windows melalui SSH
 
 `deploy-linux.ps1` berjalan di PC Windows, bukan di VPS. Siapkan terlebih dahulu:

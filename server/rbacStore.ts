@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { resolveFirebaseBootstrapAdmins } from '../src/services/firebaseConfig';
 import type {
   PermissionAction,
@@ -759,6 +760,7 @@ export class ServerRbacStore {
   private loadAuditArchiveIndex(): void {
     fs.mkdirSync(this.auditArchiveDir, { recursive: true, mode: 0o700 });
     fs.chmodSync(this.auditArchiveDir, 0o700);
+    const entriesById = new Map<string, ServerAuditEntry>();
     for (const filename of fs.readdirSync(this.auditArchiveDir)) {
       const month = /^(\d{4}-(?:0[1-9]|1[0-2]))\.jsonl$/.exec(filename)?.[1];
       if (!month) continue;
@@ -767,6 +769,7 @@ export class ServerRbacStore {
         throw new Error(`Arsip audit "${archivePath}" bukan file reguler; service tidak dimulai.`);
       }
       const content = fs.readFileSync(archivePath, 'utf8');
+      let identicalDuplicates = 0;
       for (const [index, line] of content.split(/\r?\n/).entries()) {
         if (!line) continue;
         let parsed: unknown;
@@ -778,10 +781,19 @@ export class ServerRbacStore {
         if (!isValidAuditEntry(parsed) || parsed.timestamp.slice(0, 7) !== month) {
           throw new Error(`Entri arsip audit "${archivePath}" tidak valid pada baris ${index + 1}; file tidak diubah.`);
         }
-        if (this.archivedAuditIds.has(parsed.id)) {
-          throw new Error(`ID audit "${parsed.id}" duplikat pada arsip; service tidak dimulai.`);
+        const previous = entriesById.get(parsed.id);
+        if (previous) {
+          if (!isDeepStrictEqual(previous, parsed)) {
+            throw new Error(`ID audit "${parsed.id}" memiliki isi berbeda pada arsip; service tidak dimulai, file tidak diubah.`);
+          }
+          identicalDuplicates += 1;
+          continue;
         }
+        entriesById.set(parsed.id, parsed);
         this.archivedAuditIds.add(parsed.id);
+      }
+      if (identicalDuplicates > 0) {
+        console.warn(`[audit] Arsip "${filename}" memuat ${identicalDuplicates} duplikat identik; dihitung sekali, file tidak diubah.`);
       }
     }
   }
@@ -796,8 +808,8 @@ export class ServerRbacStore {
       if (fs.existsSync(archivePath) && !fs.lstatSync(archivePath).isFile()) {
         throw new Error(`Arsip audit "${archivePath}" bukan file reguler.`);
       }
+      if (fs.existsSync(archivePath)) fs.chmodSync(archivePath, 0o600);
       fs.appendFileSync(archivePath, `${JSON.stringify(entry)}\n`, { encoding: 'utf8', mode: 0o600 });
-      fs.chmodSync(archivePath, 0o600);
       this.archivedAuditIds.add(id);
       this.pendingAuditArchive.delete(id);
     }

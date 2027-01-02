@@ -119,6 +119,82 @@ describe('ServerRbacStore & ServerDataSyncStore — Sinkronisasi Multi-User & Lo
     expect(restarted.getAuditLogsForMonth(month).some((entry) => entry.id === auditId)).toBe(true);
   });
 
+  it('membaca duplikat arsip identik sekali setelah restart tanpa mengubah arsip', () => {
+    const dataDir = createTempDataDir();
+    const store = new ServerRbacStore(dataDir);
+    const entry = store.recordAudit({
+      actorUsername: 'auditor.test', actorRole: 'developer', action: 'TEST_DUPLICATE',
+      resource: 'audit-test', status: 'ALLOWED', ip: '127.0.0.1', detail: 'Audit identik'
+    });
+    const month = entry.timestamp.slice(0, 7);
+    const archivePath = path.join(dataDir, 'audit-archive', `${month}.jsonl`);
+    const reordered = Object.fromEntries(Object.entries(entry).reverse());
+    fs.appendFileSync(archivePath, `${JSON.stringify(reordered)}\n`);
+    const before = fs.readFileSync(archivePath, 'utf8');
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const restarted = new ServerRbacStore(dataDir);
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('1 duplikat identik'));
+      expect(restarted.getAuditLogsForMonth(month).filter((item) => item.id === entry.id)).toHaveLength(1);
+      const exported = restarted.getAuditArchiveJsonl(month).trim().split(/\r?\n/)
+        .map((line): ServerAuditEntry => JSON.parse(line));
+      expect(exported.filter((item) => item.id === entry.id)).toHaveLength(1);
+      expect(fs.readFileSync(archivePath, 'utf8')).toBe(before);
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it.each(['conflict', 'invalid', 'corrupt'])('menolak arsip %s tanpa mengubah arsip atau database', (kind) => {
+    const dataDir = createTempDataDir();
+    const store = new ServerRbacStore(dataDir);
+    const entry = store.recordAudit({
+      actorUsername: 'auditor.test', actorRole: 'developer', action: 'TEST_CONFLICT',
+      resource: 'audit-test', status: 'ALLOWED', ip: '127.0.0.1', detail: 'Audit asli'
+    });
+    const archivePath = path.join(dataDir, 'audit-archive', `${entry.timestamp.slice(0, 7)}.jsonl`);
+    const duplicate = kind === 'conflict' ? { ...entry, detail: 'Isi berbeda' } : { id: entry.id };
+    fs.appendFileSync(archivePath, `${kind === 'corrupt' ? '{invalid' : JSON.stringify(duplicate)}\n`);
+    const before = fs.readFileSync(archivePath, 'utf8');
+    const dbPath = path.join(dataDir, 'rbac-db.json');
+    const databaseBefore = fs.readFileSync(dbPath, 'utf8');
+
+    expect(() => new ServerRbacStore(dataDir)).toThrow(/isi berbeda|tidak valid|rusak/);
+    expect(fs.readFileSync(archivePath, 'utf8')).toBe(before);
+    expect(fs.readFileSync(dbPath, 'utf8')).toBe(databaseBefore);
+  });
+
+  it('tidak mengulang append audit ketika chmod arsip gagal sebelum retry', () => {
+    const dataDir = createTempDataDir();
+    const store = new ServerRbacStore(dataDir);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const chmodFailure = vi.spyOn(fs, 'chmodSync').mockImplementationOnce(() => {
+      throw new Error('chmod unavailable');
+    });
+    let entry: ServerAuditEntry;
+    try {
+      entry = store.recordAudit({
+        actorUsername: 'auditor.test', actorRole: 'developer', action: 'TEST_CHMOD_RETRY',
+        resource: 'audit-test', status: 'ALLOWED', ip: '127.0.0.1', detail: 'Retry izin arsip'
+      });
+      expect(consoleError).toHaveBeenCalledWith(
+        '[audit] Arsip bulanan RBAC tertunda; riwayat tetap tersimpan di rbac-db.json.', expect.any(Error)
+      );
+    } finally {
+      chmodFailure.mockRestore();
+      consoleError.mockRestore();
+    }
+    store.recordAudit({
+      actorUsername: 'auditor.test', actorRole: 'developer', action: 'TEST_AFTER_RETRY',
+      resource: 'audit-test', status: 'ALLOWED', ip: '127.0.0.1', detail: 'Pemicu retry'
+    });
+    const archivePath = path.join(dataDir, 'audit-archive', `${entry.timestamp.slice(0, 7)}.jsonl`);
+    const archived = fs.readFileSync(archivePath, 'utf8').trim().split(/\r?\n/)
+      .map((line): ServerAuditEntry => JSON.parse(line));
+    expect(archived.filter((item) => item.id === entry.id)).toHaveLength(1);
+    expect(() => new ServerRbacStore(dataDir)).not.toThrow();
+  });
+
   it('menolak riwayat audit rusak tanpa menimpa basis data RBAC', () => {
     const dataDir = createTempDataDir();
     new ServerRbacStore(dataDir);
