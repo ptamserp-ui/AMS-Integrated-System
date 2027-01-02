@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { utils, write, type BookType } from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { buildCustomerMigrationPreview, readCustomerMigrationWorkbook, type CustomerMigrationRow } from '../../src/utils/customerMigrationImport';
 
@@ -10,7 +11,29 @@ const row = (code: string, overrides: Record<string, string> = {}, rowNumber = 3
     JENIS: 'APT', SECTOR: 'PVT', 'SALES 2026/PIC': 'TIM SALES', ...overrides }
 });
 
-describe('CustomerMaster XLSX migration', () => {
+describe('CustomerMaster Excel migration', () => {
+  it.each(['biff8', 'xlsb', 'xlsm'] satisfies BookType[])('reads CustomerMaster from %s without changing migration rules', async (bookType) => {
+    const workbook = utils.book_new();
+    const sheet = utils.aoa_to_sheet([
+      ['Judul migrasi'], headers,
+      [1, 'APT/0001', '', 'Customer Uji', '', '', '', 123, 'APT', 'PVT', 'TIM SALES'],
+      [],
+      [2, 'APT/0001', '', 'Duplikat']
+    ]);
+    sheet.H3.z = '00000';
+    utils.book_append_sheet(workbook, sheet, 'CustomerMaster');
+    const data: ArrayBuffer = write(workbook, { type: 'array', bookType });
+    const parsed = await readCustomerMigrationWorkbook(data);
+    expect(parsed.map((item) => item.rowNumber)).toEqual([3, 5]);
+    expect(parsed[0].values['KODE POS']).toBe('00123');
+    const preview = buildCustomerMigrationPreview(parsed, [], 'Operator');
+    expect(preview.skipped).toBe(1);
+    expect(preview.records).toHaveLength(1);
+    expect(preview.records[0]).toMatchObject({
+      code: 'APT/0001', postalCode: '00123', status: 'Inactive', approvalStatus: 'Pending Approval'
+    });
+  });
+
   it('reads real XLSX bytes, locating headers after title and retaining Excel row numbers', async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('CustomerMaster');

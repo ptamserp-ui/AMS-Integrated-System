@@ -43,7 +43,6 @@
     "compression": "^1.8.2",
     "dotenv": "^17.2.3",
     "eslint": "^10.15.0",
-    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
@@ -57,7 +56,8 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "overrides": {
     "exceljs": {
@@ -74,6 +74,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.28.2",
+    "exceljs": "^4.4.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

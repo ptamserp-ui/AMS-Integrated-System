@@ -1,6 +1,7 @@
 import type { GenericMasterRecord } from '../types/masterDatabase';
 import { validateGenericMasterRecord } from './masterDatabase';
 import { MASTER_SUBMENU_DEFINITIONS } from './masterDatabaseSchemas';
+import { readExcelWorksheet } from './spreadsheetImport';
 
 export interface CustomerMigrationRow {
   rowNumber: number;
@@ -18,19 +19,15 @@ const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toUpperCa
 const cleanOptional = (value: string) => value.trim() === '0' ? '' : value.trim();
 
 export async function readCustomerMigrationWorkbook(data: ArrayBuffer): Promise<CustomerMigrationRow[]> {
-  const { default: ExcelJS } = await import('exceljs');
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(data);
-  const sheet = workbook.getWorksheet('CustomerMaster');
-  if (!sheet) throw new Error('Sheet CustomerMaster tidak ditemukan.');
+  const rows = await readExcelWorksheet(data, 'CustomerMaster');
   let headerRow = 0;
   const columns = new Map<string, number>();
-  sheet.eachRow((row, rowNumber) => {
+  rows.forEach((row, index) => {
     if (headerRow) return;
     const candidate = new Map<string, number>();
-    row.eachCell((cell, col) => candidate.set(normalize(cell.text), col));
+    row.forEach((cell, col) => candidate.set(normalize(cell), col));
     if (candidate.has('KODE') && candidate.has('CUSTOMER SYSTEM')) {
-      headerRow = rowNumber;
+      headerRow = index + 1;
       candidate.forEach((col, label) => columns.set(label, col));
     }
   });
@@ -38,10 +35,11 @@ export async function readCustomerMigrationWorkbook(data: ArrayBuffer): Promise<
   const missing = required.filter((label) => !columns.has(label));
   if (!headerRow || missing.length) throw new Error(`Header migrasi tidak sesuai: ${missing.join(', ')}.`);
   const result: CustomerMigrationRow[] = [];
-  sheet.eachRow((row, rowNumber) => {
+  rows.forEach((row, index) => {
+    const rowNumber = index + 1;
     if (rowNumber <= headerRow) return;
     const values: Record<string, string> = {};
-    columns.forEach((col, label) => { values[label] = row.getCell(col).text.trim(); });
+    columns.forEach((col, label) => { values[label] = (row[col] ?? '').trim(); });
     if (Object.values(values).some(Boolean)) result.push({ rowNumber, values });
   });
   if (!result.length) throw new Error('Sheet CustomerMaster tidak berisi data customer.');

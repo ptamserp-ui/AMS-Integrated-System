@@ -8,6 +8,8 @@ import { ALL_TABS, MAIN_MENU } from '../../src/components/layout/Navbar';
 import SalesModule from '../../src/components/modules/commercial/SalesModule';
 import MasterDatabaseModule from '../../src/components/modules/master/MasterDatabaseModule';
 import { AMSDatabaseManager } from '../../src/services/pocketbase';
+import { utils as spreadsheetUtils, write as writeSpreadsheet, type BookType } from 'xlsx';
+import { readImportedSpreadsheetFile } from '../../src/utils/spreadsheetImport';
 import { buildCustomerMigrationPreview } from '../../src/utils/customerMigrationImport';
 import {
   buildExcelSpreadsheetXml,
@@ -88,6 +90,64 @@ describe('MASTER DATABASE — Fase 1 (UI, Struktur Menu, CRUD, Validasi) & Fase 
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['xls', 'biff8'], ['xlsx', 'xlsx'], ['xlsm', 'xlsm'], ['xlsb', 'xlsb'],
+    ['xlt', 'biff8'], ['xltx', 'xlsx'], ['xltm', 'xlsm'], ['xml', 'xlml']
+  ] satisfies Array<[string, BookType]>)('membaca workbook %s biner/XML dengan nomor terformat dan sel kosong tetap sejajar', async (extension, bookType) => {
+    const workbook = spreadsheetUtils.book_new();
+    const sheet = spreadsheetUtils.aoa_to_sheet([
+      ['Category Code', 'Catatan', 'Customer Category Name'],
+      [123, '', 'Klinik Uji & Spesialis']
+    ]);
+    sheet.A2.z = '00000';
+    spreadsheetUtils.book_append_sheet(workbook, sheet, 'Master');
+    spreadsheetUtils.book_append_sheet(workbook, spreadsheetUtils.aoa_to_sheet([['Other'], ['Ignored']]), 'Other');
+    const data: ArrayBuffer = writeSpreadsheet(workbook, { type: 'array', bookType });
+    expect(await readImportedSpreadsheetFile(new File([data], `master.${extension}`))).toEqual([
+      { 'Category Code': '00123', Catatan: '', 'Customer Category Name': 'Klinik Uji & Spesialis' }
+    ]);
+  });
+
+  it('tetap membaca template SpreadsheetML lama, CSV quoted multiline, dan TSV', async () => {
+    const xml = buildExcelSpreadsheetXml('Master', [
+      { key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }
+    ], [{ code: '00123', name: 'Klinik & Spesialis' }]);
+    expect(await readImportedSpreadsheetFile(new File([xml], 'master.xls'))).toEqual([
+      { Code: '00123', Name: 'Klinik & Spesialis' }
+    ]);
+    expect(await readImportedSpreadsheetFile(new File(['Code,Name\n00123,"Klinik,\nSpesialis"'], 'master.csv'))).toEqual([
+      { Code: '00123', Name: 'Klinik,\nSpesialis' }
+    ]);
+    expect(await readImportedSpreadsheetFile(new File(['Code\tName\n00123\tKlinik'], 'master.tsv'))).toEqual([
+      { Code: '00123', Name: 'Klinik' }
+    ]);
+  });
+
+  it('membaca XLS Excel 5/95 dengan codepage lama tanpa merusak karakter non-ASCII', async () => {
+    const { set_cptable } = await import('xlsx');
+    set_cptable(await import('xlsx/dist/cpexcel.full.mjs'));
+    const workbook = spreadsheetUtils.book_new();
+    spreadsheetUtils.book_append_sheet(workbook, spreadsheetUtils.aoa_to_sheet([
+      ['Code', 'Name'], ['00123', 'Klinik Caf_']
+    ]), 'Master');
+    const data: ArrayBuffer = writeSpreadsheet(workbook, { type: 'array', bookType: 'biff5', codepage: 1252 });
+    // The BIFF5 writer only emits ASCII; insert the CP1252 byte in the LABEL record fixture.
+    const bytes = new Uint8Array(data);
+    const label = new TextEncoder().encode('Klinik Caf_');
+    const offset = bytes.findIndex((_, index) => label.every((value, position) => bytes[index + position] === value));
+    expect(offset).toBeGreaterThanOrEqual(0);
+    bytes[offset + label.length - 1] = 0xe9;
+    expect(await readImportedSpreadsheetFile(new File([data], 'MASTER.XLS'))).toEqual([
+      { Code: '00123', Name: 'Klinik Café' }
+    ]);
+  });
+
+  it('menolak format asing, workbook rusak, dan berkas terlalu besar', async () => {
+    await expect(readImportedSpreadsheetFile(new File(['test'], 'master.pdf'))).rejects.toThrow('Format');
+    await expect(readImportedSpreadsheetFile(new File([new ArrayBuffer(4)], 'master.xlsx'))).rejects.toThrow();
+    await expect(readImportedSpreadsheetFile(new File([new ArrayBuffer(10 * 1024 * 1024 + 1)], 'master.xls'))).rejects.toThrow('10 MB');
   });
 
   it('mempertahankan customer migrasi dan metadata review setelah pembacaan ulang penyimpanan lokal', () => {

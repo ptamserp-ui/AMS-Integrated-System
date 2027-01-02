@@ -42,7 +42,6 @@ import {
   exportMasterReportPdf,
   formatRupiahDisplay,
   generateNextUniqueCode,
-  parseImportedSpreadsheetText,
   triggerBrowserDownload,
   validateMasterProductInput,
   type MasterProductFormValues
@@ -55,6 +54,7 @@ import {
 import { selesaikanGambar } from '../../../utils/website';
 import { MedanGambarBanyak } from '../website/editor/medanEditor';
 import { Modal, inputClass, labelClass } from '../../ui';
+import { EXCEL_FORMAT_LABEL, readImportedSpreadsheetFile, SPREADSHEET_FILE_ACCEPT } from '../../../utils/spreadsheetImport';
 
 interface MasterProductViewProps {
   products: MasterProductUnified[];
@@ -739,8 +739,13 @@ export default function MasterProductView({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const raw = await file.text();
-    const rows = parseImportedSpreadsheetText(raw);
+    let rows: Array<Record<string, string>>;
+    try {
+      rows = await readImportedSpreadsheetFile(file);
+    } catch (error) {
+      setBanner({ tone: 'err', text: error instanceof Error ? error.message : 'File Excel gagal dibaca.' });
+      return;
+    }
     if (rows.length === 0) {
       setBanner({ tone: 'err', text: 'File kosong atau kolom tidak dikenali. Gunakan template resmi.' });
       return;
@@ -2099,6 +2104,7 @@ export default function MasterProductView({
           <div className="space-y-4 text-xs">
             <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-900">
               Unduh template CSV/Excel di bawah, isi daftar SKU baru (nama produk, kategori, satuan dasar, NIE, barcode, dan harga jual), lalu unggah kembali.
+              {' '}Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; sheet pertama dibaca, macro tidak dijalankan.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -2111,7 +2117,7 @@ export default function MasterProductView({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv,.tsv,.xls,.txt"
+                accept={SPREADSHEET_FILE_ACCEPT}
                 onChange={(e) => void handleImportFile(e)}
                 className="hidden"
               />

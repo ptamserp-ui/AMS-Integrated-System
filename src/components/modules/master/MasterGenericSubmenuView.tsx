@@ -37,12 +37,12 @@ import {
   exportMasterReportPdf,
   formatRupiahDisplay,
   generateNextUniqueCode,
-  parseImportedSpreadsheetText,
   triggerBrowserDownload,
   validateGenericMasterRecord
 } from '../../../utils/masterDatabase';
 import { Modal, inputClass, labelClass } from '../../ui';
 import CustomerMigrationImportView from './CustomerMigrationImportView';
+import { EXCEL_FORMAT_LABEL, readImportedSpreadsheetFile, SPREADSHEET_FILE_ACCEPT } from '../../../utils/spreadsheetImport';
 
 interface MasterGenericSubmenuViewProps {
   definition: MasterSubmenuDefinition;
@@ -502,8 +502,13 @@ export default function MasterGenericSubmenuView({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const text = await file.text();
-    const parsedRows = parseImportedSpreadsheetText(text);
+    let parsedRows: Array<Record<string, string>>;
+    try {
+      parsedRows = await readImportedSpreadsheetFile(file);
+    } catch (error) {
+      setBanner({ tone: 'err', text: error instanceof Error ? error.message : 'File Excel gagal dibaca.' });
+      return;
+    }
     if (parsedRows.length === 0) {
       setBanner({ tone: 'err', text: 'Berkas kosong atau format kolom tidak terbaca. Gunakan template CSV/Excel resmi.' });
       return;
@@ -1363,8 +1368,8 @@ export default function MasterGenericSubmenuView({
               <label className="block font-semibold">Profil impor
                 <select className="ml-2 rounded border p-2" value={importProfile}
                   onChange={(e) => setImportProfile(e.target.value === 'customer-migration' ? 'customer-migration' : 'standard')}>
-                  <option value="standard">Template standar CSV / SpreadsheetML</option>
-                  <option value="customer-migration">CustomerMigrasiDraft (.xlsx) — CustomerMaster</option>
+                  <option value="standard">Template standar Excel / CSV</option>
+                  <option value="customer-migration">CustomerMigrasiDraft (Excel) — CustomerMaster</option>
                 </select>
               </label>
             )}
@@ -1375,7 +1380,7 @@ export default function MasterGenericSubmenuView({
                     submenuId: definition.id, submenuLabel: definition.label,
                     recordId: 'IMPORT', recordCode: `${count} baris`, recordName: fileName,
                     action: 'IMPORT', actorName, actorRole,
-                    changes: [{ field: 'import', label: 'Migrasi CustomerMaster XLSX',
+                    changes: [{ field: 'import', label: 'Migrasi CustomerMaster Excel',
                       oldValue: String(records.length), newValue: String(nextRecords.length) }]
                   });
                   setImportOpen(false);
@@ -1387,6 +1392,7 @@ export default function MasterGenericSubmenuView({
               <p className="font-semibold">Panduan Import Master Data:</p>
               <ul className="mt-1 list-disc pl-4 space-y-1">
                 <li>Unduh template resmi terlebih dahulu agar nama kolom sesuai skema {definition.label}.</li>
+                <li>Format: {EXCEL_FORMAT_LABEL}, .csv, .tsv, .txt. Maksimal 10 MB; sheet pertama dibaca, macro tidak dijalankan.</li>
                 <li>Jika kolom <strong>{definition.codeFieldLabel}</strong> dikosongkan, sistem menerbitkan kode unik otomatis sesuai aturan prefix ({codeRule.prefix}).</li>
                 <li>Baris dengan duplikasi kode atau field wajib kosong akan ditolak secara aman tanpa merusak data valid.</li>
               </ul>
@@ -1404,7 +1410,7 @@ export default function MasterGenericSubmenuView({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv,.tsv,.xls,.txt"
+                accept={SPREADSHEET_FILE_ACCEPT}
                 onChange={(e) => void handleImportFile(e)}
                 className="hidden"
               />

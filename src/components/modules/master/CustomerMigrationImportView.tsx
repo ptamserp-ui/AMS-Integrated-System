@@ -5,6 +5,7 @@ import {
   readCustomerMigrationWorkbook,
   type CustomerMigrationRow
 } from '../../../utils/customerMigrationImport';
+import { EXCEL_FILE_ACCEPT, EXCEL_FORMAT_LABEL, validateSpreadsheetFile } from '../../../utils/spreadsheetImport';
 
 interface Props {
   records: GenericMasterRecord[];
@@ -32,6 +33,7 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
     <div className="space-y-3 text-xs">
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
         <p className="font-semibold">Profil CustomerMigrasiDraft — sheet CustomerMaster</p>
+        <p>Format Excel: {EXCEL_FORMAT_LABEL}. Maksimal 10 MB; macro tidak dijalankan.</p>
         <p>KODE → Customer Code; CUSTOMER SYSTEM → Customer Name; ALAMAT → Billing/Shipping Address;
           KOTA/KABUPATEN → City; PROPINSI → Province; KODE POS → Postal Code;
           JENIS → Category; SECTOR → Group; SALES 2026/PIC → Assigned Sales Person.</p>
@@ -48,16 +50,15 @@ export default function CustomerMigrationImportView({ records, actorName, canCre
           <option value="reject">Tolak seluruh impor jika ada duplikat</option>
         </select>
       </label>
-      <input type="file" accept=".xlsx" disabled={loading || !canCreate} onChange={async (event) => {
+      <input type="file" accept={EXCEL_FILE_ACCEPT} disabled={loading || !canCreate} onChange={async (event) => {
         const file = event.target.files?.[0];
         event.target.value = '';
         setRows([]);
         setError('');
         if (!file) return;
-        if (!/\.xlsx$/i.test(file.name)) { setError('Profil ini hanya menerima file .xlsx.'); return; }
-        if (file.size > 10 * 1024 * 1024) { setError('Ukuran file maksimal 10 MB.'); return; }
         setLoading(true);
         try {
+          validateSpreadsheetFile(file, true);
           const parsed = await readCustomerMigrationWorkbook(await file.arrayBuffer());
           setRows(parsed);
           setFileName(file.name);
